@@ -2,7 +2,7 @@
   "id": "./",
   "name": "SYSTEM \u2014 Personal Hunter Progression System",
   "short_name": "SYSTEM",
-  "description": "A local-first personal progression system for daily missions, attributes and weekly challenges.",
+  "description": "SYSTEM with ATLAS voice briefings, hunter progression, daily quests and performance reviews.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,23 +1,33 @@
-SYSTEM — PERSONAL HUNTER PROGRESSION SYSTEM v1.4.0
+SYSTEM — PERSONAL HUNTER PROGRESSION SYSTEM v2.0.0 · ATLAS EDITION
 
-FILES
-- index.html: application
-- manifest.webmanifest: install metadata
-- sw.js: offline app-shell cache and notification click handling
-- icons/: app icons
+WHAT'S NEW
+- ATLAS: browser-native voice Commander with spoken daily briefing and nightly review.
+- Voice reports current rank, XP, streak, active/incomplete tasks, missed tasks, daily mission completion and weakest/strongest attributes.
+- “Hey Atlas” wake phrase on browsers that support Web Speech Recognition, with an on-screen briefing fallback.
+- Custom ATLAS Sigil app icon (iPhone and PWA icons).
+- Existing local progression, quests, achievements, boss battles and JSON backup/import are preserved.
 
 DEPLOY FREE WITH GITHUB PAGES
-1. Create a GitHub repository (Public is simplest for free Pages).
-2. Upload every file and folder in this package to the repository root.
-3. In GitHub: Settings -> Pages -> Deploy from a branch -> main -> / (root) -> Save.
-4. Wait for the Pages URL, then open it in Safari on your iPhone.
-5. In Safari tap Share -> Add to Home Screen -> Add.
-6. Open the installed SYSTEM app once. In Settings enable notifications and reminders.
-7. Export a JSON backup regularly from SYSTEM & Settings.
+1. Extract this ZIP.
+2. Upload the CONTENTS of this folder to the root of your GitHub repository (index.html must be at the root).
+3. GitHub repository Settings -> Pages -> Deploy from a branch -> main -> /(root) -> Save.
+4. Open the published HTTPS URL in Safari on iPhone. Share -> Add to Home Screen.
+5. Open SYSTEM and use Hear briefing or tap Hey Atlas to request microphone permission.
 
-IMPORTANT LIMITATIONS
-- SYSTEM stores progress locally in this browser/device. It does not automatically sync across devices.
-- Browser reminders are checked while the app is open/active. iOS does not guarantee local scheduled web notifications while the app is fully closed. Reliable closed-app delivery requires a push service/server.
-- The UI uses Tailwind CDN and Google Fonts when online. The service worker caches those assets after it controls the page (normally after the first reload following installation); first-time offline use is not guaranteed.
-- Directly opening index.html as a file will work as a basic preview but will not enable service workers, PWA installation or offline caching.
-- Keep a JSON export before clearing browser data, reinstalling, or switching devices.
+ATLAS VOICE LIMITATIONS
+- Speech uses the device/browser's built-in speech synthesis; it costs nothing and needs no API key.
+- The app prefers an English (United Kingdom) voice and tries likely male voice names, but available voices depend on the device. Pitch and rate are adjusted for a lower, measured delivery; browser APIs do not guarantee a specific gender or exact accent.
+- Wake-word activation requires Web Speech Recognition support and microphone permission. It is not supported reliably by every browser, especially iOS Safari. Use the Hear briefing button if unavailable.
+- ATLAS only listens after you tap to activate wake-word mode. It cannot listen in the background, with the app closed, or reliably while the screen/app is inactive.
+- Wake-word mode is not automatically restarted after a page reload; activate it again intentionally.
+- Voice recognition may send audio to the browser's speech recognition service depending on browser implementation.
+
+DATA & PRIVACY
+- Progress remains stored locally in this browser/device. It does not sync across devices.
+- Export a JSON backup regularly from SYSTEM & Settings.
+- Do not clear browser data unless you have a backup.
+
+PWA / OFFLINE
+- The service worker caches the app shell and icons after the first successful online load.
+- Tailwind CSS and Google Fonts are external dependencies; the first load requires internet.
+- iPhone background reminders are not guaranteed after the app is closed.
