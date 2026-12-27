@@ -1,0 +1,1890 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SYSTEM — Personal Hunter Progression System</title>
+  <meta name="theme-color" content="#050811" />
+  <meta name="description" content="SYSTEM — a personal hunter progression system for quests, attributes, consistency and weekly challenges." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SYSTEM" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <!-- Google Fonts: Orbitron, Rajdhani, Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@600;700;800;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Orbitron', 'sans-serif'],
+            tech: ['Rajdhani', 'sans-serif'],
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            void: '#050811',
+            navy: '#0a1020',
+            panel: '#0e1629',
+            holo: '#00d4ff',
+            ice: '#7dd3fc',
+            rankGold: '#fbbf24',
+            alertRed: '#ef4444',
+            okGreen: '#10b981',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-void: #050811;
+      --holo: #00d4ff;
+      --gold: #fbbf24;
+      --red: #ef4444;
+      --green: #10b981;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-void);
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    /* Futuristic Animated Grid Background */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(0, 212, 255, 0.09), transparent 38%),
+        radial-gradient(circle at 85% 80%, rgba(251, 191, 36, 0.05), transparent 40%),
+        linear-gradient(rgba(0, 212, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 212, 255, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 38px 38px, 38px 38px;
+      animation: gridDrift 28s linear infinite;
+    }
+    @keyframes gridDrift {
+      0% { background-position: 0 0, 0 0, 0 0, 0 0; }
+      100% { background-position: 0 0, 0 0, 38px 38px, 38px 38px; }
+    }
+
+    /* Subtle Scanline Overlay */
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0, 212, 255, 0.015) 4px
+      );
+    }
+
+    /* Glassmorphism Holographic Panel */
+    .holo-panel {
+      background: linear-gradient(145deg, rgba(14, 22, 41, 0.86), rgba(7, 11, 22, 0.92));
+      border: 1px solid rgba(0, 212, 255, 0.22);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(0, 212, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .holo-panel-gold {
+      background: linear-gradient(145deg, rgba(24, 20, 12, 0.88), rgba(10, 14, 26, 0.94));
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(251, 191, 36, 0.08);
+      backdrop-filter: blur(12px);
+    }
+    .holo-panel-red {
+      background: linear-gradient(145deg, rgba(35, 11, 16, 0.88), rgba(12, 10, 18, 0.94));
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      box-shadow: 0 8px 28px rgba(239, 68, 68, 0.12);
+      backdrop-filter: blur(12px);
+    }
+    .holo-glow {
+      box-shadow: 0 0 16px rgba(0, 212, 255, 0.28);
+    }
+    .text-glow {
+      text-shadow: 0 0 12px rgba(0, 212, 255, 0.55);
+    }
+    .text-glow-gold {
+      text-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+    }
+
+    /* Smooth Tab Entry */
+    .tab-enter {
+      animation: tabFade 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes tabFade {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Progress Shimmer */
+    .xp-bar-fill {
+      background: linear-gradient(90deg, #0284c7, #00d4ff, #7dd3fc);
+      background-size: 200% 100%;
+      animation: shimmer 3s linear infinite;
+      transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes shimmer {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+
+    /* Pulse Alert */
+    .pulse-ring {
+      animation: pulseRing 2.2s ease-in-out infinite;
+    }
+    @keyframes pulseRing {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.45); }
+      50% { box-shadow: 0 0 0 8px rgba(251, 191, 36, 0); }
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #050811; }
+    ::-webkit-scrollbar-thumb { background: rgba(0, 212, 255, 0.3); border-radius: 99px; }
+
+    /* Safe Area Padding for iPhone Home Indicator */
+    .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  </style>
+</head>
+<body class="antialiased selection:bg-holo/30 selection:text-white">
+  <!-- Background Effects -->
+  <div class="bg-grid"></div>
+  <div class="scanlines"></div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-80 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Desktop Sidebar (lg+) -->
+  <aside class="hidden lg:flex fixed top-0 left-0 bottom-0 w-64 z-30 flex-col border-r border-holo/20 bg-void/90 backdrop-blur-xl px-4 py-6">
+    <div class="flex items-center gap-3 px-2 mb-8">
+      <div class="w-10 h-10 rounded-xl bg-holo/15 border border-holo/50 flex items-center justify-center holo-glow">
+        <svg class="w-6 h-6 text-holo" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 2l8 4v6c0 5.25-3.4 9.74-8 11-4.6-1.26-8-5.75-8-11V6l8-4z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v8m-3-5l3-3 3 3" />
+        </svg>
+      </div>
+      <div>
+        <div class="font-display text-xl font-black tracking-widest text-white text-glow">SYSTEM</div>
+        <div class="font-tech text-[11px] uppercase tracking-[0.2em] text-holo/80">Hunter OS v1.4</div>
+      </div>
+    </div>
+
+    <nav class="flex flex-col gap-1.5 flex-1" id="desktop-nav"></nav>
+
+    <div class="holo-panel rounded-xl p-3 mt-4">
+      <div class="flex items-center justify-between text-[11px] font-tech uppercase tracking-wider text-slate-400">
+        <span>Nairobi Time</span>
+        <span class="w-2 h-2 rounded-full bg-okGreen animate-pulse"></span>
+      </div>
+      <div id="sidebar-clock" class="font-display text-sm text-holo mt-1">--:--:--</div>
+      <div class="text-[10px] text-slate-500 mt-1">Device Storage Active</div>
+    </div>
+  </aside>
+
+  <!-- Main App Wrapper -->
+  <div class="relative z-10 lg:pl-64 min-h-screen flex flex-col">
+    <!-- Top Mobile/Tablet Header -->
+    <header class="sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-void/85 backdrop-blur-xl border-b border-holo/15">
+      <div class="flex items-center gap-2.5 lg:hidden">
+        <div class="w-8 h-8 rounded-lg bg-holo/15 border border-holo/50 flex items-center justify-center">
+          <svg class="w-4 h-4 text-holo" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2l8 4v6c0 5.25-3.4 9.74-8 11-4.6-1.26-8-5.75-8-11V6l8-4z" />
+          </svg>
+        </div>
+        <span class="font-display text-base font-black tracking-widest text-white text-glow">SYSTEM</span>
+      </div>
+
+      <div class="hidden lg:flex items-center gap-3">
+        <span class="font-tech text-xs uppercase tracking-[0.22em] text-holo/80">Personal Hunter Progression Interface</span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-tech uppercase tracking-wider bg-holo/10 text-holo border border-holo/30">Personal Hunter OS</span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="install-app-btn" onclick="showInstallHelp()" class="px-2.5 py-2 rounded-xl border border-rankGold/35 bg-rankGold/10 text-rankGold text-[10px] font-tech font-bold uppercase tracking-wider" aria-label="Install SYSTEM">Install</button>
+        <!-- Sound Toggle -->
+        <button id="header-sound-btn" onclick="toggleSound()" class="p-2 rounded-xl border border-holo/25 bg-panel/80 text-holo hover:bg-holo/15 transition" title="Toggle Sound Effects" aria-label="Toggle Sound Effects">
+          <span id="header-sound-icon"></span>
+        </button>
+
+        <!-- Notification Bell -->
+        <button onclick="openNotificationsModal()" class="relative p-2 rounded-xl border border-holo/25 bg-panel/80 text-slate-200 hover:text-holo hover:bg-holo/15 transition" aria-label="Open Notifications">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0a3 3 0 11-6 0" />
+          </svg>
+          <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-alertRed text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main id="app-main" class="flex-1 w-full max-w-4xl mx-auto px-4 pt-4 pb-28 lg:pb-12"></main>
+  </div>
+
+  <!-- Fixed Mobile Bottom Navigation -->
+  <nav id="mobile-nav" class="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-void/95 backdrop-blur-xl border-t border-holo/25 pb-safe">
+    <div class="grid grid-cols-5 h-16 max-w-lg mx-auto px-1" id="mobile-nav-items"></div>
+  </nav>
+
+  <!-- Generic Modal Root -->
+  <div id="modal-root" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div id="modal-card" class="holo-panel rounded-2xl w-full max-w-lg max-h-[88vh] overflow-y-auto p-5 relative tab-enter"></div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. CONSTANTS & CONFIGURATION
+       ===================================================================== */
+    const STORAGE_KEY = 'SYSTEM_HUNTER_OS_V1';
+    const SYSTEM_VERSION = '1.4.0';
+    const SYSTEM_TIMEZONE = 'Africa/Nairobi';
+
+    function getNairobiDateString(date = new Date()) {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: SYSTEM_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+      const part = (type) => parts.find(p => p.type === type)?.value || '00';
+      return `${part('year')}-${part('month')}-${part('day')}`;
+    }
+
+    function daysBetweenDateKeys(older, newer) {
+      if (!older || !newer) return Infinity;
+      const a = Date.parse(`${older}T00:00:00Z`);
+      const b = Date.parse(`${newer}T00:00:00Z`);
+      return Math.round((b - a) / 86400000);
+    }
+
+    const ATTRIBUTE_META = [
+      { key: 'strength', label: 'STRENGTH', short: 'STR', color: '#f97316', desc: 'Fitness, strength training & conditioning' },
+      { key: 'intelligence', label: 'INTELLIGENCE', short: 'INT', color: '#38bdf8', desc: 'Learning, reading & problem-solving' },
+      { key: 'wealth', label: 'WEALTH', short: 'WLT', color: '#fbbf24', desc: 'Business, income & financial discipline' },
+      { key: 'discipline', label: 'DISCIPLINE', short: 'DSC', color: '#a855f7', desc: 'Consistency, habits & self-control' },
+      { key: 'development', label: 'DEVELOPMENT', short: 'DEV', color: '#10b981', desc: 'Skills, growth & personal maturity' },
+      { key: 'relationships', label: 'RELATIONSHIPS', short: 'REL', color: '#ec4899', desc: 'Family, communication & connections' },
+      { key: 'combat', label: 'COMBAT', short: 'CMB', color: '#ef4444', desc: 'Martial arts, Taekwondo & sparring' },
+    ];
+
+    const RANKS = [
+      { code: 'E', name: 'Rookie', minXp: 0, minAttrLevel: 1, color: '#94a3b8' },
+      { code: 'D', name: 'Awakening', minXp: 350, minAttrLevel: 2, color: '#38bdf8' },
+      { code: 'C', name: 'Hunter', minXp: 900, minAttrLevel: 3, color: '#00d4ff' },
+      { code: 'B', name: 'Elite', minXp: 1800, minAttrLevel: 4, color: '#818cf8' },
+      { code: 'A', name: 'Master', minXp: 3200, minAttrLevel: 6, color: '#c084fc' },
+      { code: 'S', name: 'National Level', minXp: 5200, minAttrLevel: 8, color: '#fbbf24' },
+      { code: 'SS', name: 'Monarch', minXp: 8000, minAttrLevel: 10, color: '#f97316' },
+      { code: 'SSS', name: 'Shadow Monarch', minXp: 12000, minAttrLevel: 13, color: '#ef4444' },
+    ];
+
+    const ACHIEVEMENTS_DEF = [
+      { id: 'awakening', title: 'The Awakening', desc: 'Complete your first quest.', check: (s) => s.quests.filter(q => q.status === 'completed').length >= 1 },
+      { id: 'relentless', title: 'Relentless', desc: 'Reach a 5-day streak.', check: (s) => s.hunter.maxStreak >= 5 },
+      { id: 'iron_discipline', title: 'Iron Discipline', desc: 'Reach Discipline Level 3.', check: (s) => getAttrLevel(s.attributes.discipline) >= 3 },
+      { id: 'shadow_hunter', title: 'Shadow Hunter', desc: 'Reveal and complete a Hidden Quest.', check: (s) => s.quests.some(q => q.category === 'hidden' && q.status === 'completed') },
+      { id: 'strategist', title: 'The Strategist', desc: 'Complete 5 total quests.', check: (s) => s.quests.filter(q => q.status === 'completed').length >= 5 },
+      { id: 'unbreakable', title: 'Unbreakable', desc: 'Defeat a Weekly Boss.', check: (s) => s.history.some(h => h.type === 'boss') },
+      { id: 'balanced', title: 'Monarch’s Resolve', desc: 'Raise every attribute to Level 2+.', check: (s) => ATTRIBUTE_META.every(a => getAttrLevel(s.attributes[a.key]) >= 2) },
+      { id: 'ascendant', title: 'Master of Consistency', desc: 'Reach D-Rank or higher.', check: (s) => getRankStatus(s).currentRankIndex >= 1 },
+    ];
+
+    const HIDDEN_QUEST_POOL = [
+      { title: 'Silent Override', description: 'Complete a difficult task you have been postponing—zero hesitation, no distractions.', attribute: 'discipline', xp: 140, difficulty: 'Rare' },
+      { title: 'Shadow Conditioning', description: 'Perform 100 bodyweight squats or 3 minutes of shadowboxing before checking social media.', attribute: 'combat', xp: 160, difficulty: 'Epic' },
+      { title: 'Capital Audit', description: 'Identify one unnecessary expense or outline a single concrete revenue action for this week.', attribute: 'wealth', xp: 150, difficulty: 'Rare' },
+      { title: 'Deep Synthesis', description: 'Study one complex topic for 25 uninterrupted minutes and write 3 actionable takeaways.', attribute: 'intelligence', xp: 135, difficulty: 'Rare' },
+      { title: 'Unscheduled Kindness', description: 'Reach out to a family member or close friend with a thoughtful message or quality call.', attribute: 'relationships', xp: 120, difficulty: 'Uncommon' },
+    ];
+
+    const BOSS_TEMPLATES = [
+      { name: 'Iron Warden of Inertia', difficulty: 'Recovery', maxHp: 500, rewardXp: 350 },
+      { name: 'Obsidian Sentinel', difficulty: 'Standard', maxHp: 500, rewardXp: 500 },
+      { name: 'Abyssal Monarch’s Echo', difficulty: 'Advanced', maxHp: 500, rewardXp: 750 },
+    ];
+
+    /* =====================================================================
+       2. WEB AUDIO API SOUND ENGINE
+       ===================================================================== */
+    const SoundEngine = {
+      ctx: null,
+      init() {
+        if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      },
+      tone(freq, dur, type = 'sine', vol = 0.06, delay = 0) {
+        if (!state.settings.soundEnabled) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime + delay);
+          gain.gain.setValueAtTime(0.0001, this.ctx.currentTime + delay);
+          gain.gain.exponentialRampToValueAtTime(vol, this.ctx.currentTime + delay + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + delay + dur);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(this.ctx.currentTime + delay);
+          osc.stop(this.ctx.currentTime + delay + dur + 0.02);
+        } catch (_) {}
+      },
+      click() { this.tone(680, 0.05, 'triangle', 0.035); },
+      complete() { this.tone(523, 0.12, 'triangle', 0.07, 0); this.tone(659, 0.14, 'triangle', 0.07, 0.07); this.tone(784, 0.22, 'sine', 0.08, 0.14); },
+      levelUp() { this.tone(440, 0.15, 'sawtooth', 0.05, 0); this.tone(554, 0.15, 'sawtooth', 0.05, 0.08); this.tone(659, 0.15, 'sawtooth', 0.05, 0.16); this.tone(880, 0.35, 'triangle', 0.08, 0.24); },
+      warn() { this.tone(240, 0.18, 'sawtooth', 0.06, 0); this.tone(180, 0.25, 'sawtooth', 0.06, 0.14); },
+      reveal() { this.tone(320, 0.12, 'sine', 0.06, 0); this.tone(480, 0.12, 'sine', 0.06, 0.08); this.tone(960, 0.3, 'triangle', 0.07, 0.16); },
+      bossHit() { this.tone(160, 0.16, 'square', 0.05, 0); this.tone(95, 0.22, 'sawtooth', 0.06, 0.04); },
+    };
+
+    /* =====================================================================
+       3. DEFAULT STATE & PERSISTENCE
+       ===================================================================== */
+    function getWeekStartKey(dateKey = getNairobiDateString()) {
+      const d = new Date(`${dateKey}T12:00:00Z`);
+      const day = (d.getUTCDay() + 6) % 7;
+      d.setUTCDate(d.getUTCDate() - day);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function createBossObjectives() {
+      return [
+        { id: 'physical', metric: 'physical', target: 3, title: 'Physical Conditioning', area: 'Complete 3 physical / combat missions this week', progress: 0, completed: false },
+        { id: 'learning', metric: 'learning', target: 2, title: 'Intelligence & Learning', area: 'Complete 2 learning missions this week', progress: 0, completed: false },
+        { id: 'wealth', metric: 'wealth', target: 1, title: 'Wealth & Business', area: 'Complete 1 money or business mission this week', progress: 0, completed: false },
+        { id: 'discipline', metric: 'discipline', target: 4, title: 'Consistency Protocol', area: 'Complete missions on 4 different days this week', progress: 0, completed: false },
+        { id: 'growth', metric: 'growth', target: 5, title: 'Total Hunter Progress', area: 'Complete 5 missions of any type this week', progress: 0, completed: false },
+      ];
+    }
+
+    function getBossMetrics() {
+      const start = getWeekStartKey();
+      const end = new Date(Date.parse(`${start}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+      const completed = state.history.filter(h => {
+        if (h.type !== 'quest' || !h.timestamp) return false;
+        const localDay = getNairobiDateString(new Date(h.timestamp));
+        return localDay >= start && localDay < end;
+      });
+      const physical = completed.filter(h => ['combat', 'strength'].includes(h.attribute)).length;
+      const learning = completed.filter(h => h.attribute === 'intelligence').length;
+      const wealth = completed.filter(h => h.attribute === 'wealth').length;
+      const days = new Set(completed.map(h => getNairobiDateString(new Date(h.timestamp))));
+      return { physical, learning, wealth, discipline: days.size, growth: completed.length };
+    }
+
+    function syncBossProgress() {
+      const currentWeek = getWeekStartKey();
+      if (!state.boss.weekStart) {
+        state.boss.weekStart = currentWeek;
+        state.boss.objectives = createBossObjectives();
+      } else if (state.boss.weekStart !== currentWeek) {
+        const nextWeek = (Number(state.boss.weekNumber) || 1) + 1;
+        const tpl = BOSS_TEMPLATES[Math.min(BOSS_TEMPLATES.length - 1, nextWeek - 1)];
+        const scaling = 1 + Math.min(1.5, Math.max(0, nextWeek - 3) * 0.12);
+        const maxHp = Math.round(tpl.maxHp * scaling);
+        const rewardXp = Math.round(tpl.rewardXp * (1 + Math.min(1.5, Math.max(0, nextWeek - 3) * 0.10)));
+        state.boss = { weekNumber: nextWeek, weekStart: currentWeek, name: tpl.name, difficulty: nextWeek >= 6 ? 'Nightmare' : nextWeek >= 4 ? 'Extreme' : tpl.difficulty, hp: maxHp, maxHp, rewardXp, rewardClaimed: false, defeated: false, objectives: createBossObjectives() };
+      }
+      if (!Array.isArray(state.boss.objectives) || !state.boss.objectives.every(o => o.metric)) state.boss.objectives = createBossObjectives();
+      const metrics = getBossMetrics();
+      state.boss.objectives.forEach(o => {
+        o.progress = Math.min(o.target, metrics[o.metric] || 0);
+        o.completed = o.progress >= o.target;
+      });
+      const done = state.boss.objectives.filter(o => o.completed).length;
+      state.boss.hp = Math.max(0, state.boss.maxHp - done * (state.boss.maxHp / state.boss.objectives.length));
+      state.boss.defeated = done === state.boss.objectives.length;
+    }
+
+    function getDefaultState() {
+      const now = new Date().toISOString();
+      const today = getNairobiDateString();
+      return {
+        hunter: {
+          name: 'Hunter',
+          totalXp: 0,
+          streak: 0,
+          maxStreak: 0,
+          lastQuestCompletionDate: null,
+          lastMissedDate: null,
+          capacity: 'normal',
+          equippedTitleId: 'awakening',
+          createdAt: now,
+        },
+        attributes: {
+          strength: 0,
+          intelligence: 0,
+          wealth: 0,
+          discipline: 0,
+          development: 0,
+          relationships: 0,
+          combat: 0,
+        },
+        quests: [],
+        history: [],
+        boss: {
+          weekNumber: 1,
+          weekStart: getWeekStartKey(),
+          name: 'Obsidian Sentinel',
+          difficulty: 'Standard',
+          hp: 500,
+          maxHp: 500,
+          rewardXp: 500,
+          rewardClaimed: false,
+          defeated: false,
+          objectives: createBossObjectives(),
+        },
+        unlockedAchievements: [],
+        notifications: [
+          { id: 'n1', type: 'system', title: 'SYSTEM Initialized', message: 'Welcome, Hunter. Your progression record is ready. Complete a quest to begin earning XP.', timestamp: now, read: false },
+        ],
+        settings: {
+          soundEnabled: true,
+          timezone: 'Africa/Nairobi',
+          remindersEnabled: true,
+          morningReminder: '06:00',
+          eveningReminder: '21:00',
+          reminderLastSent: {},
+        },
+        hiddenAvailable: false,
+        hiddenQuestProgress: 0,
+        hiddenQuestLastDate: null,
+        dailyQuestDate: null,
+        dailyGenerationCount: 0,
+        meta: { schemaVersion: 4, appVersion: SYSTEM_VERSION, lastOpenedDate: today },
+      };
+    }
+
+    function loadState() {
+      const defaults = getDefaultState();
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || !parsed.hunter || !parsed.attributes) return defaults;
+        const merged = {
+          ...defaults,
+          ...parsed,
+          hunter: { ...defaults.hunter, ...(parsed.hunter || {}) },
+          attributes: { ...defaults.attributes, ...(parsed.attributes || {}) },
+          settings: { ...defaults.settings, ...(parsed.settings || {}), reminderLastSent: { ...defaults.settings.reminderLastSent, ...((parsed.settings || {}).reminderLastSent || {}) } },
+          boss: { ...defaults.boss, ...(parsed.boss || {}) },
+          dailyQuestDate: parsed.dailyQuestDate || null,
+          hiddenQuestProgress: Math.max(0, Number(parsed.hiddenQuestProgress) || 0),
+          hiddenQuestLastDate: parsed.hiddenQuestLastDate || null,
+          dailyGenerationCount: Math.max(0, Number(parsed.dailyGenerationCount) || 0),
+          meta: { ...defaults.meta, ...(parsed.meta || {}) },
+          quests: Array.isArray(parsed.quests) ? parsed.quests : defaults.quests,
+          history: Array.isArray(parsed.history) ? parsed.history : defaults.history,
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : defaults.notifications,
+          unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : defaults.unlockedAchievements,
+        };
+        merged.hunter.totalXp = Math.max(0, Number(merged.hunter.totalXp) || 0);
+        merged.hunter.streak = Math.max(0, Number(merged.hunter.streak) || 0);
+        merged.hunter.maxStreak = Math.max(merged.hunter.streak, Number(merged.hunter.maxStreak) || 0);
+        for (const attr of ATTRIBUTE_META) merged.attributes[attr.key] = Math.max(0, Number(merged.attributes[attr.key]) || 0);
+        merged.meta.schemaVersion = 4;
+        merged.meta.appVersion = SYSTEM_VERSION;
+        merged.meta.lastOpenedDate = getNairobiDateString();
+        return merged;
+      } catch (_) {
+        return defaults;
+      }
+    }
+
+    let state = loadState();
+    syncBossProgress();
+    saveState();
+    let activeTab = 'home';
+    let questFilter = 'all';
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (_) {}
+    }
+
+    /* =====================================================================
+       4. PROGRESSION, RANK & COMMANDER ENGINES
+       ===================================================================== */
+    function getLevelFromXp(xp) {
+      return Math.floor(Math.max(0, xp) / 200) + 1;
+    }
+
+    function getLevelProgress(xp) {
+      const level = getLevelFromXp(xp);
+      const currentLevelFloor = (level - 1) * 200;
+      const inLevel = xp - currentLevelFloor;
+      return { level, inLevel, needed: 200, pct: Math.min(100, Math.round((inLevel / 200) * 100)) };
+    }
+
+    function getAttrLevel(attrXp) {
+      return Math.floor(Math.max(0, attrXp) / 100) + 1;
+    }
+
+    function getWeakestAttribute() {
+      let min = ATTRIBUTE_META[0];
+      let minXp = state.attributes[min.key];
+      for (const meta of ATTRIBUTE_META) {
+        if (state.attributes[meta.key] < minXp) {
+          min = meta;
+          minXp = state.attributes[meta.key];
+        }
+      }
+      return { ...min, xp: minXp, level: getAttrLevel(minXp) };
+    }
+
+    function getStrongestAttribute() {
+      let max = ATTRIBUTE_META[0];
+      let maxXp = state.attributes[max.key];
+      for (const meta of ATTRIBUTE_META) {
+        if (state.attributes[meta.key] > maxXp) {
+          max = meta;
+          maxXp = state.attributes[meta.key];
+        }
+      }
+      return { ...max, xp: maxXp, level: getAttrLevel(maxXp) };
+    }
+
+    function getRankStatus(s = state) {
+      const weakest = ATTRIBUTE_META.reduce((acc, m) => {
+        const lvl = getAttrLevel(s.attributes[m.key]);
+        return lvl < acc.level ? { ...m, level: lvl } : acc;
+      }, { ...ATTRIBUTE_META[0], level: getAttrLevel(s.attributes[ATTRIBUTE_META[0].key]) });
+
+      let unlockedIndex = 0;
+      let restrictedRank = null;
+      for (let i = 0; i < RANKS.length; i++) {
+        const r = RANKS[i];
+        const meetsXp = s.hunter.totalXp >= r.minXp;
+        const meetsAttr = weakest.level >= r.minAttrLevel;
+        if (meetsXp && meetsAttr) {
+          unlockedIndex = i;
+        } else if (meetsXp && !meetsAttr && !restrictedRank) {
+          restrictedRank = r;
+        }
+      }
+      return {
+        currentRank: RANKS[unlockedIndex],
+        currentRankIndex: unlockedIndex,
+        nextRank: RANKS[unlockedIndex + 1] || null,
+        weakest,
+        restrictedRank,
+      };
+    }
+
+    function getCommanderBriefing() {
+      const weakest = getWeakestAttribute();
+      const strongest = getStrongestAttribute();
+      const today = getNairobiDateString();
+      const active = state.quests.filter(q => q.status === 'active');
+      const missedCount = state.quests.filter(q => q.status === 'missed').length;
+      const emergencyCount = active.filter(q => q.category === 'emergency').length;
+      const since = Date.now() - 7 * 86400000;
+      const recent = state.history.filter(h => h.timestamp && Date.parse(h.timestamp) >= since);
+      const completed7 = recent.filter(h => h.type === 'quest').length;
+      const missed7 = recent.filter(h => h.type === 'missed').length;
+      const rate = completed7 + missed7 ? Math.round(completed7 / (completed7 + missed7) * 100) : null;
+      const dailyGenerated = state.quests.filter(q => q.dailyGenerated && q.deadline === today);
+      const dailyDone = dailyGenerated.filter(q => q.status === 'completed').length;
+      let toneLine;
+      if (emergencyCount) toneLine = `Recovery takes priority. Clear the ${emergencyCount} emergency mission${emergencyCount > 1 ? 's' : ''} before chasing bonus XP.`;
+      else if (rate !== null && rate < 50) toneLine = `Your 7-day execution rate is ${rate}%. The plan is not the problem until you execute it. Complete one overdue priority today.`;
+      else if (rate !== null && rate >= 80) toneLine = `Execution rate: ${rate}% over 7 days. Strong work. Raise the standard without sacrificing recovery.`;
+      else if (state.hunter.streak === 0) toneLine = `No active streak. Stop negotiating with the day. Complete one focused mission to restart momentum.`;
+      else toneLine = `${dailyDone}/${dailyGenerated.length} daily missions complete. Protect consistency; progress is built through repeated execution.`;
+      const capAdvice = state.hunter.capacity === 'low'
+        ? 'LOW capacity: SYSTEM limits today to 2 focused missions. Recovery and essentials first.'
+        : state.hunter.capacity === 'high'
+          ? 'HIGH capacity: 4 missions available. Take the extra load only if sleep and recovery support it.'
+          : 'NORMAL capacity: 3 balanced missions, with priority given to your weakest attribute.';
+      return {
+        objective: emergencyCount ? 'Resolve the active Emergency Recovery mission.' : `Priority target: ${weakest.label} (Level ${weakest.level}).`,
+        warning: `7-day execution: ${rate === null ? 'not enough data yet' : rate + '%'} · Weakest: ${weakest.label} (${weakest.xp} XP) · Strongest: ${strongest.label} (Lv.${strongest.level}).`,
+        observation: toneLine,
+        capacityNote: capAdvice,
+        activeCount: active.length,
+        missedCount,
+      };
+    }
+
+    const DAILY_QUEST_LIBRARY = {
+      strength: [
+        ['Strength Protocol', 'Complete a focused strength or bodyweight session for at least 25 minutes.', 65],
+        ['Movement & Mobility', 'Complete 15 minutes of mobility, stretching or controlled movement.', 45],
+        ['Conditioning Block', 'Complete 20 minutes of conditioning at a sustainable intensity.', 60],
+      ],
+      intelligence: [
+        ['Deep Study', 'Study one useful topic without distraction for 25 minutes; write 3 takeaways.', 65],
+        ['Knowledge Capture', 'Read or study for 20 minutes and record one idea you can apply.', 50],
+        ['Problem Solver', 'Spend 20 focused minutes solving a problem or practising a difficult skill.', 60],
+      ],
+      wealth: [
+        ['Revenue Action', 'Complete one concrete action that can create, retain or increase income.', 75],
+        ['Capital Audit', 'Review spending and identify one improvement to your money system.', 50],
+        ['Business Advancement', 'Move one important business task from pending to completed.', 65],
+      ],
+      discipline: [
+        ['Priority Execution', 'Finish the most important task you have been postponing.', 70],
+        ['Environment Reset', 'Spend 15 minutes organizing your workspace and preparing tomorrow.', 45],
+        ['Distraction Lock', 'Complete one 30-minute focus block with notifications off.', 60],
+      ],
+      development: [
+        ['Skill Forge', 'Practise a valuable skill for 25 focused minutes.', 65],
+        ['Deliberate Practice', 'Identify one weakness and complete a focused practice block.', 60],
+        ['Daily Reflection', 'Write what worked, what failed and one adjustment for tomorrow.', 45],
+      ],
+      relationships: [
+        ['Meaningful Connection', 'Give a family member or friend 15 minutes of undivided attention.', 50],
+        ['Show Up', 'Do one thoughtful action that strengthens an important relationship.', 55],
+        ['Clear Communication', 'Have one conversation you have been postponing respectfully.', 65],
+      ],
+      combat: [
+        ['Combat Fundamentals', 'Practise technique, footwork or forms for 20 focused minutes.', 65],
+        ['Technical Review', 'Review one martial-arts skill and practise it slowly with control.', 50],
+        ['Fight IQ', 'Study a technical lesson and write 3 points to apply in training.', 55],
+      ],
+    };
+
+    function generateDailyQuests(force = false) {
+      const today = getNairobiDateString();
+      if (!force && state.dailyQuestDate === today) {
+        showToast('Today’s adaptive missions are already generated.', 'info');
+        return;
+      }
+      if (state.dailyQuestDate && state.dailyQuestDate !== today) {
+        state.quests.forEach(q => {
+          if (q.dailyGenerated && q.status === 'active' && q.deadline < today) {
+            q.status = 'expired';
+            q.expiredAt = new Date().toISOString();
+          }
+        });
+      }
+      const count = state.hunter.capacity === 'low' ? 2 : state.hunter.capacity === 'high' ? 4 : 3;
+      const weakest = getWeakestAttribute().key;
+      const attrs = [weakest, ...ATTRIBUTE_META.map(a => a.key).filter(k => k !== weakest)];
+      const recentAttrs = state.history.filter(h => h.type === 'quest' && Date.now() - Date.parse(h.timestamp || 0) < 3 * 86400000).map(h => h.attribute);
+      const seed = Number(today.replace(/-/g, '')) || 1;
+      const created = [];
+      for (let i = 0; i < count; i++) {
+        const attr = attrs[i % attrs.length];
+        const pool = DAILY_QUEST_LIBRARY[attr];
+        const offset = (seed + i + state.dailyGenerationCount) % pool.length;
+        let task = pool[offset];
+        if (recentAttrs.includes(attr) && pool.length > 1) task = pool[(offset + 1) % pool.length];
+        const capacityScale = state.hunter.capacity === 'low' ? 0.9 : state.hunter.capacity === 'high' ? 1.1 : 1;
+        const quest = {
+          id: 'dq_' + today.replace(/-/g, '') + '_' + i + '_' + Date.now(),
+          title: task[0], description: task[1], category: i === 0 ? 'main' : 'side',
+          attribute: attr, xp: Math.round(task[2] * capacityScale), difficulty: task[2] >= 70 ? 'Hard' : task[2] >= 55 ? 'Standard' : 'Light',
+          deadline: today, status: 'active', dailyGenerated: true, createdAt: new Date().toISOString()
+        };
+        state.quests.unshift(quest); created.push(quest);
+      }
+      state.dailyQuestDate = today;
+      state.dailyGenerationCount += 1;
+      addNotification('system', 'Adaptive Missions Generated', `${created.length} missions calibrated to your ${weakest.toUpperCase()} attribute and ${state.hunter.capacity.toUpperCase()} capacity.`);
+      saveState();
+      if (typeof showToast === 'function') showToast(`${created.length} adaptive daily missions generated.`, 'success');
+      render();
+    }
+
+    function checkAchievements() {
+      const newlyUnlocked = [];
+      for (const ach of ACHIEVEMENTS_DEF) {
+        if (!state.unlockedAchievements.includes(ach.id) && ach.check(state)) {
+          state.unlockedAchievements.push(ach.id);
+          newlyUnlocked.push(ach);
+          addNotification('achievement', 'Title Unlocked', `You earned the title: "${ach.title}".`);
+        }
+      }
+      if (newlyUnlocked.length > 0) {
+        newlyUnlocked.forEach(a => showToast(`Title Unlocked: ${a.title}`, 'gold'));
+        SoundEngine.levelUp();
+      }
+    }
+
+    function addNotification(type, title, message) {
+      state.notifications.unshift({
+        id: 'n_' + Date.now() + Math.random().toString(36).slice(2, 5),
+        type,
+        title,
+        message,
+        timestamp: new Date().toISOString(),
+        read: false,
+      });
+      if (state.notifications.length > 40) state.notifications.pop();
+    }
+
+    function showToast(message, variant = 'info') {
+      const colors = {
+        info: 'border-holo/60 bg-navy/95 text-ice',
+        success: 'border-okGreen/60 bg-emerald-950/95 text-emerald-200',
+        gold: 'border-rankGold/70 bg-amber-950/95 text-amber-200',
+        danger: 'border-alertRed/70 bg-red-950/95 text-red-200',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto rounded-xl border px-4 py-3 text-sm font-medium shadow-xl backdrop-blur-md tab-enter ${colors[variant] || colors.info}`;
+      el.textContent = message;
+      const container = document.getElementById('toast-container');
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 3200);
+    }
+
+    /* =====================================================================
+       5. ACTIONS (XP, QUESTS, HIDDEN, MISSED DAY, BOSS, SETTINGS)
+       ===================================================================== */
+    function awardXp(amount, attrKey, label, historyType = 'quest') {
+      const prevLevel = getLevelFromXp(state.hunter.totalXp);
+      const prevRank = getRankStatus().currentRank.code;
+
+      state.hunter.totalXp += amount;
+      if (attrKey && state.attributes[attrKey] !== undefined) {
+        state.attributes[attrKey] += amount;
+      }
+      state.history.unshift({
+        id: 'h_' + Date.now(),
+        type: historyType,
+        label,
+        xp: amount,
+        attribute: attrKey || 'all',
+        timestamp: new Date().toISOString(),
+      });
+
+      const newLevel = getLevelFromXp(state.hunter.totalXp);
+      const newRank = getRankStatus().currentRank;
+
+      if (newLevel > prevLevel) {
+        SoundEngine.levelUp();
+        showToast(`LEVEL UP! Reached Level ${newLevel}`, 'gold');
+        addNotification('level', 'Level Advancement', `You advanced to Hunter Level ${newLevel}.`);
+      }
+      if (newRank.code !== prevRank) {
+        showToast(`RANK UP! ${newRank.code}-Rank — ${newRank.name}`, 'gold');
+        addNotification('rank', 'Rank Advancement', `Promoted to ${newRank.code}-Rank (${newRank.name}).`);
+      }
+      checkAchievements();
+    }
+
+    function completeQuest(id) {
+      const q = state.quests.find(item => item.id === id);
+      if (!q || q.status !== 'active') return;
+      q.status = 'completed';
+      q.completedAt = new Date().toISOString();
+
+      // A streak represents active days, not the number of quests completed.
+      // Completing several quests on one date can only advance it once.
+      const todayKey = getNairobiDateString();
+      const previousCompletion = state.hunter.lastQuestCompletionDate || null;
+      if (previousCompletion !== todayKey) {
+        state.hunter.streak = daysBetweenDateKeys(previousCompletion, todayKey) === 1
+          ? state.hunter.streak + 1
+          : 1;
+        state.hunter.lastQuestCompletionDate = todayKey;
+        state.hunter.maxStreak = Math.max(state.hunter.maxStreak || 0, state.hunter.streak);
+        addNotification('streak', 'Daily Activity Logged', `Your ${state.hunter.streak}-day active streak is secured for ${todayKey}.`);
+      }
+
+      SoundEngine.complete();
+      awardXp(q.xp, q.attribute, `Completed: ${q.title}`, 'quest');
+      showToast(`+${q.xp} XP · ${q.attribute.toUpperCase()}`, 'success');
+      addNotification('quest', 'Quest Complete', `${q.title} (+${q.xp} XP to ${q.attribute.toUpperCase()}).`);
+      if (q.category !== 'hidden' && q.category !== 'emergency') {
+        state.hiddenQuestProgress = (Number(state.hiddenQuestProgress) || 0) + 1;
+        if (state.hiddenQuestProgress >= 3 && !state.hiddenAvailable && !state.quests.some(x => x.category === 'hidden' && x.status === 'active')) {
+          state.hiddenAvailable = true;
+          state.hiddenQuestProgress = 0;
+          state.hiddenQuestLastDate = getNairobiDateString();
+          addNotification('hidden', 'Anomaly Detected', 'Three missions cleared. A hidden quest has appeared.');
+          SoundEngine.reveal();
+        }
+      }
+      syncBossProgress();
+      saveState();
+      render();
+    }
+
+    function deleteQuest(id) {
+      state.quests = state.quests.filter(q => q.id !== id);
+      SoundEngine.click();
+      showToast('Quest removed.', 'info');
+      saveState();
+      render();
+    }
+
+    function revealHiddenQuest() {
+      const existingActiveHidden = state.quests.find(q => q.category === 'hidden' && q.status === 'active');
+      if (existingActiveHidden) {
+        openHiddenModal(existingActiveHidden, true);
+        return;
+      }
+      const template = HIDDEN_QUEST_POOL[Math.floor(Math.random() * HIDDEN_QUEST_POOL.length)];
+      const newHidden = {
+        id: 'hq_' + Date.now(),
+        title: template.title,
+        description: template.description,
+        category: 'hidden',
+        attribute: template.attribute,
+        xp: template.xp,
+        difficulty: template.difficulty,
+        deadline: getNairobiDateString(),
+        status: 'active',
+        createdAt: new Date().toISOString(),
+      };
+      state.quests.unshift(newHidden);
+      state.hiddenAvailable = false;
+      state.hiddenQuestProgress = 0;
+      SoundEngine.reveal();
+      addNotification('hidden', 'Hidden Quest Revealed', `"${newHidden.title}" (+${newHidden.xp} XP).`);
+      saveState();
+      render();
+      openHiddenModal(newHidden, false);
+    }
+
+    function simulateMissedDay() {
+      const todayKey = getNairobiDateString();
+      if (state.hunter.lastMissedDate === todayKey) {
+        showToast('Today’s missed-day penalty has already been recorded.', 'info');
+        return;
+      }
+      state.hunter.lastMissedDate = todayKey;
+      const target = state.quests.find(q => q.status === 'active' && (q.category === 'main' || q.category === 'side'));
+      if (target) {
+        target.status = 'missed';
+        state.history.unshift({
+          id: 'h_' + Date.now(),
+          type: 'missed',
+          label: `Missed: ${target.title}`,
+          xp: 0,
+          attribute: target.attribute,
+          timestamp: new Date().toISOString(),
+        });
+      }
+      state.hunter.streak = 0;
+
+      const recoveryQuest = {
+        id: 'em_' + Date.now(),
+        title: 'Emergency Recovery Protocol',
+        description: 'Streak broken. Complete 20 minutes of focused discipline immediately to stabilize your Hunter status. All earned XP remains preserved.',
+        category: 'emergency',
+        attribute: 'discipline',
+        xp: 110,
+        difficulty: 'Mandatory',
+        deadline: getNairobiDateString(),
+        status: 'active',
+        createdAt: new Date().toISOString(),
+      };
+      state.quests.unshift(recoveryQuest);
+
+      SoundEngine.warn();
+      addNotification('warning', 'Missed Quest Penalty', `Streak reset to 0. Recovery quest spawned. Earned XP is untouched.`);
+      showToast('Missed Day Simulated: Streak reset · Recovery quest active', 'danger');
+      saveState();
+      render();
+    }
+
+    function toggleBossObjective(objId) {
+      showToast('Boss objectives update automatically from completed missions.', 'info');
+    }
+
+    function claimBossReward() {
+      if (!state.boss.defeated || state.boss.rewardClaimed) return;
+      state.boss.rewardClaimed = true;
+      awardXp(state.boss.rewardXp, 'discipline', `Defeated Boss: ${state.boss.name}`, 'boss');
+      showToast(`Claimed +${state.boss.rewardXp} Boss XP!`, 'gold');
+
+      // The next boss is generated automatically at the next Nairobi Monday rollover.
+      saveState();
+      render();
+    }
+
+    function setCapacity(cap) {
+      state.hunter.capacity = cap;
+      SoundEngine.click();
+      saveState();
+      render();
+    }
+
+    function toggleSound() {
+      state.settings.soundEnabled = !state.settings.soundEnabled;
+      saveState();
+      updateSoundIcon();
+      showToast(state.settings.soundEnabled ? 'Sound Effects ON' : 'Sound Effects MUTED', 'info');
+      if (state.settings.soundEnabled) SoundEngine.click();
+    }
+
+    function updateSoundIcon() {
+      const icon = document.getElementById('header-sound-icon');
+      if (!icon) return;
+      icon.innerHTML = state.settings.soundEnabled
+        ? `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15.5 8.5a5 5 0 010 7M19 5a9 9 0 010 14"/></svg>`
+        : `<svg class="w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/></svg>`;
+    }
+
+    function exportData() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `system-hunter-backup-${getNairobiDateString()}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast('Backup downloaded (JSON).', 'success');
+    }
+
+    function normalizeImportedState(parsed) {
+      const defaults = getDefaultState();
+      const normalized = {
+        ...defaults, ...parsed,
+        hunter: { ...defaults.hunter, ...(parsed.hunter || {}) },
+        attributes: { ...defaults.attributes, ...(parsed.attributes || {}) },
+        settings: { ...defaults.settings, ...(parsed.settings || {}), reminderLastSent: { ...defaults.settings.reminderLastSent, ...((parsed.settings || {}).reminderLastSent || {}) } },
+        boss: { ...defaults.boss, ...(parsed.boss || {}) },
+        meta: { ...defaults.meta, ...(parsed.meta || {}) },
+        quests: Array.isArray(parsed.quests) ? parsed.quests : [],
+        history: Array.isArray(parsed.history) ? parsed.history : [],
+        notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+        unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+      };
+      normalized.hunter.totalXp = Math.max(0, Number(normalized.hunter.totalXp) || 0);
+      normalized.hunter.streak = Math.max(0, Number(normalized.hunter.streak) || 0);
+      normalized.hunter.maxStreak = Math.max(normalized.hunter.streak, Number(normalized.hunter.maxStreak) || 0);
+      for (const attr of ATTRIBUTE_META) normalized.attributes[attr.key] = Math.max(0, Number(normalized.attributes[attr.key]) || 0);
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(normalized.settings.morningReminder || '')) normalized.settings.morningReminder = '06:00';
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(normalized.settings.eveningReminder || '')) normalized.settings.eveningReminder = '21:00';
+      if (!normalized.settings.reminderLastSent || typeof normalized.settings.reminderLastSent !== 'object' || Array.isArray(normalized.settings.reminderLastSent)) normalized.settings.reminderLastSent = {};
+      normalized.meta.schemaVersion = 4;
+      normalized.meta.appVersion = SYSTEM_VERSION;
+      normalized.meta.lastOpenedDate = getNairobiDateString();
+      return normalized;
+    }
+
+    function importData(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!parsed.hunter || !parsed.attributes || typeof parsed.attributes !== 'object') throw new Error('Invalid');
+          if (parsed.quests !== undefined && !Array.isArray(parsed.quests)) throw new Error('Invalid');
+          if (parsed.history !== undefined && !Array.isArray(parsed.history)) throw new Error('Invalid');
+          state = normalizeImportedState(parsed);
+          saveState();
+          render();
+          showToast('Backup restored successfully!', 'success');
+        } catch (_) {
+          showToast('Invalid backup JSON file.', 'danger');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    /* =====================================================================
+       6. MODALS
+       ===================================================================== */
+    function openModal(html) {
+      const root = document.getElementById('modal-root');
+      const card = document.getElementById('modal-card');
+      card.innerHTML = html;
+      root.classList.remove('hidden');
+      root.classList.add('flex');
+    }
+
+    function closeModal() {
+      const root = document.getElementById('modal-root');
+      root.classList.add('hidden');
+      root.classList.remove('flex');
+    }
+
+    document.getElementById('modal-root').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-root') closeModal();
+    });
+
+    function openQuestModal(editId = null) {
+      const q = editId ? state.quests.find(x => x.id === editId) : null;
+      const attrOptions = ATTRIBUTE_META.map(a => `<option value="${a.key}" ${q?.attribute === a.key ? 'selected' : ''}>${a.label}</option>`).join('');
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-display text-lg font-bold text-white tracking-wider">${q ? 'EDIT QUEST' : 'NEW QUEST'}</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10">✕</button>
+        </div>
+        <form onsubmit="handleSaveQuest(event, '${q ? q.id : ''}')" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-tech uppercase tracking-wider text-slate-400 mb-1">Quest Title</label>
+            <input name="title" required value="${q ? escapeHtml(q.title) : ''}" placeholder="e.g., 45m Focused Coding" class="w-full rounded-xl bg-void/90 border border-holo/30 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-holo" />
+          </div>
+          <div>
+            <label class="block text-xs font-tech uppercase tracking-wider text-slate-400 mb-1">Description</label>
+            <textarea name="description" rows="2" placeholder="Clear completion criteria..." class="w-full rounded-xl bg-void/90 border border-holo/30 px-3 py-2 text-sm text-white focus:outline-none focus:border-holo">${q ? escapeHtml(q.description) : ''}</textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-tech uppercase tracking-wider text-slate-400 mb-1">Category</label>
+              <select name="category" class="w-full rounded-xl bg-void/90 border border-holo/30 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-holo">
+                <option value="main" ${q?.category === 'main' ? 'selected' : ''}>Main Quest</option>
+                <option value="side" ${q?.category === 'side' ? 'selected' : ''}>Side Quest</option>
+                <option value="emergency" ${q?.category === 'emergency' ? 'selected' : ''}>Emergency</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-tech uppercase tracking-wider text-slate-400 mb-1">Attribute</label>
+              <select name="attribute" class="w-full rounded-xl bg-void/90 border border-holo/30 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-holo">${attrOptions}</select>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-tech uppercase tracking-wider text-slate-400 mb-1">XP Reward</label>
+              <input name="xp" type="number" min="10" max="1000" required value="${q ? q.xp : 60}" class="w-full rounded-xl bg-void/90 border border-holo/30 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-holo" />
+            </div>
+            <div>
+              <label class="block text-xs font-tech uppercase tracking-wider text-slate-400 mb-1">Difficulty</label>
+              <select name="difficulty" class="w-full rounded-xl bg-void/90 border border-holo/30 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-holo">
+                <option value="Easy" ${q?.difficulty === 'Easy' ? 'selected' : ''}>Easy</option>
+                <option value="Standard" ${!q || q?.difficulty === 'Standard' ? 'selected' : ''}>Standard</option>
+                <option value="Hard" ${q?.difficulty === 'Hard' ? 'selected' : ''}>Hard</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-tech uppercase tracking-wider text-slate-400 mb-1">Deadline</label>
+              <input name="deadline" type="date" value="${q ? q.deadline : getNairobiDateString()}" class="w-full rounded-xl bg-void/90 border border-holo/30 px-2.5 py-2.5 text-xs text-white focus:outline-none focus:border-holo" />
+            </div>
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-sm font-semibold hover:bg-white/5">Cancel</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-holo text-void text-sm font-bold hover:bg-ice transition holo-glow">${q ? 'Save Changes' : 'Create Quest'}</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function handleSaveQuest(e, editId) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const data = {
+        title: String(fd.get('title')).trim(),
+        description: String(fd.get('description')).trim(),
+        category: String(fd.get('category')),
+        attribute: String(fd.get('attribute')),
+        xp: Math.max(10, Math.min(1000, parseInt(fd.get('xp'), 10) || 50)),
+        difficulty: String(fd.get('difficulty')),
+        deadline: String(fd.get('deadline')),
+      };
+      if (editId) {
+        const idx = state.quests.findIndex(q => q.id === editId);
+        if (idx !== -1) state.quests[idx] = { ...state.quests[idx], ...data };
+        showToast('Quest updated.', 'success');
+      } else {
+        state.quests.unshift({
+          id: 'q_' + Date.now(),
+          ...data,
+          status: 'active',
+          createdAt: new Date().toISOString(),
+        });
+        showToast('New Quest added to Mission Board.', 'info');
+      }
+      SoundEngine.click();
+      saveState();
+      closeModal();
+      render();
+    }
+
+    function openHiddenModal(quest, alreadyActive) {
+      openModal(`
+        <div class="text-center space-y-4">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rankGold/15 border border-rankGold/50 text-rankGold text-xs font-tech uppercase tracking-widest">
+            ★ ${alreadyActive ? 'Active Hidden Quest' : 'Hidden Quest Discovered'}
+          </div>
+          <h3 class="font-display text-2xl font-black text-white text-glow-gold">${escapeHtml(quest.title)}</h3>
+          <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(quest.description)}</p>
+          <div class="flex justify-center gap-3 text-xs font-tech uppercase">
+            <span class="px-3 py-1 rounded-lg bg-holo/15 border border-holo/30 text-holo">+${quest.xp} XP</span>
+            <span class="px-3 py-1 rounded-lg bg-white/5 border border-white/15 text-slate-200">${quest.attribute}</span>
+            <span class="px-3 py-1 rounded-lg bg-rankGold/15 border border-rankGold/30 text-rankGold">${quest.difficulty}</span>
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-sm font-semibold">Accept Later</button>
+            <button onclick="closeModal(); setTab('quests'); setQuestFilter('hidden');" class="flex-1 py-2.5 rounded-xl bg-rankGold text-void text-sm font-bold hover:bg-amber-300 transition">View in Quests</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function openNotificationsModal() {
+      state.notifications.forEach(n => (n.read = true));
+      saveState();
+      updateNotifBadge();
+      const items = state.notifications.map(n => `
+        <div class="p-3 rounded-xl border border-white/10 bg-void/70">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-tech text-xs uppercase tracking-wider ${n.type === 'warning' ? 'text-alertRed' : n.type === 'hidden' || n.type === 'rank' || n.type === 'achievement' ? 'text-rankGold' : 'text-holo'}">${escapeHtml(n.title)}</span>
+            <span class="text-[10px] text-slate-500">${formatTime(n.timestamp)}</span>
+          </div>
+          <p class="text-xs text-slate-300 mt-1">${escapeHtml(n.message)}</p>
+        </div>
+      `).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-display text-base font-bold text-white tracking-wider">NOTIFICATION CENTRE</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white">✕</button>
+        </div>
+        <button onclick="requestBrowserNotif()" class="w-full mb-3 py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo text-xs font-tech uppercase tracking-wider hover:bg-holo/20 transition">
+          Request Browser Notification Permission
+        </button>
+        <div class="space-y-2 max-h-72 overflow-y-auto">${items || '<p class="text-xs text-slate-500 text-center py-6">No notifications yet.</p>'}</div>
+      `);
+    }
+
+    async function requestBrowserNotif() {
+      if (!('Notification' in window)) {
+        showToast('This browser does not support notifications.', 'danger');
+        return;
+      }
+      try {
+        const res = await Notification.requestPermission();
+        showToast(`Notification permission: ${res}`, res === 'granted' ? 'success' : 'info');
+        if (res === 'granted') deliverSystemNotification('SYSTEM notifications enabled', 'Your Hunter reminders are ready while SYSTEM is active.');
+      } catch (_) { showToast('Could not request notification permission here.', 'danger'); }
+    }
+
+    async function deliverSystemNotification(title, body) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+      try {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification(title, { body, icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'system-' + getNairobiDateString() + '-' + title, renotify: false, data: { url: './' } });
+        } else {
+          new Notification(title, { body, icon: './icons/icon-192.png' });
+        }
+        return true;
+      } catch (_) { return false; }
+    }
+
+    function toggleReminders() {
+      state.settings.remindersEnabled = !state.settings.remindersEnabled;
+      saveState(); render();
+      showToast(state.settings.remindersEnabled ? 'Hunter reminders enabled.' : 'Hunter reminders paused.', 'info');
+    }
+
+    function setReminderTime(key, value) {
+      if (!['morningReminder', 'eveningReminder'].includes(key) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return;
+      state.settings[key] = value;
+      saveState();
+      showToast('Reminder time saved.', 'success');
+    }
+
+    async function sendTestNotification() {
+      if (!('Notification' in window) || Notification.permission !== 'granted') {
+        showToast('Enable browser notifications first.', 'info');
+        return;
+      }
+      const sent = await deliverSystemNotification('SYSTEM test signal', 'Your notification channel is working on this device.');
+      showToast(sent ? 'Test notification sent.' : 'Notification could not be displayed.', sent ? 'success' : 'danger');
+    }
+
+    function checkScheduledReminders() {
+      if (!state.settings.remindersEnabled) return;
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: SYSTEM_TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+      const current = `${parts.find(p => p.type === 'hour')?.value || '00'}:${parts.find(p => p.type === 'minute')?.value || '00'}`;
+      const today = getNairobiDateString();
+      const slots = [
+        { key: 'morningReminder', title: '06:00 HUNTER BRIEFING', body: 'Daily missions await. Review your objectives and choose your capacity.' },
+        { key: 'eveningReminder', title: '21:00 NIGHTLY REVIEW', body: 'Record today’s progress, close unfinished loops and prepare tomorrow.' },
+      ];
+      for (const slot of slots) {
+        const target = state.settings[slot.key] || (slot.key === 'morningReminder' ? '06:00' : '21:00');
+        const sentKey = `${slot.key}:${today}`;
+        const [ch, cm] = current.split(':').map(Number);
+        const [th, tm] = target.split(':').map(Number);
+        const minutesLate = (ch * 60 + cm) - (th * 60 + tm);
+        if (minutesLate >= 0 && minutesLate <= 30 && state.settings.reminderLastSent?.[sentKey] !== true) {
+          state.settings.reminderLastSent = state.settings.reminderLastSent || {};
+          state.settings.reminderLastSent[sentKey] = true;
+          addNotification('system', slot.title, slot.body);
+          deliverSystemNotification(slot.title, slot.body);
+          saveState();
+          if (document.visibilityState === 'visible') showToast(slot.title, 'gold');
+        }
+      }
+    }
+
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault(); deferredInstallPrompt = event;
+      const btn = document.getElementById('install-app-btn'); if (btn) btn.textContent = 'Install';
+    });
+    window.addEventListener('appinstalled', () => { deferredInstallPrompt = null; showToast('SYSTEM installed successfully.', 'success'); });
+
+    async function showInstallHelp() {
+      if (deferredInstallPrompt) {
+        try { deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; } catch (_) {}
+        return;
+      }
+      const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      openModal(`<div class="space-y-3"><div class="flex items-center justify-between"><h3 class="font-display text-lg font-bold text-white">INSTALL SYSTEM</h3><button onclick="closeModal()" class="text-slate-400">✕</button></div><p class="text-sm text-slate-300">${ios ? 'On iPhone: open this site in Safari, tap the Share icon, choose “Add to Home Screen”, then tap Add.' : 'Use your browser menu and choose “Install app” or “Add to Home Screen” when available.'}</p><p class="text-xs text-slate-500">SYSTEM must be hosted over HTTPS for installation and offline caching. Opening the HTML file directly does not enable PWA installation.</p><button onclick="closeModal()" class="w-full py-2 rounded-xl bg-holo text-void font-bold">Got it</button></div>`);
+    }
+
+    async function registerSystemPWA() {
+      if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+      try { await navigator.serviceWorker.register('./sw.js'); } catch (err) { console.warn('SYSTEM offline worker registration failed:', err); }
+    }
+
+    function openCommanderModal(mode) {
+      const b = getCommanderBriefing();
+      const weakest = getWeakestAttribute();
+      let title = 'PERFORMANCE ASSESSMENT';
+      let body = '';
+      if (mode === 'assessment') {
+        title = 'PERFORMANCE ASSESSMENT';
+        body = `<p class="text-sm text-slate-200 leading-relaxed">Current Status: <strong>${state.hunter.streak}-day streak</strong>, <strong>${state.hunter.totalXp} Total XP</strong>, <strong>${b.activeCount} active quests</strong>, and <strong>${b.missedCount} missed quests</strong>.</p><p class="text-sm text-ice mt-2">${b.observation}</p>`;
+      } else if (mode === 'attributes') {
+        title = 'ATTRIBUTE ANALYSIS';
+        body = `<p class="text-sm text-slate-200 leading-relaxed">Your weakest pillar is <strong class="text-alertRed">${weakest.label} (Lv.${weakest.level}, ${weakest.xp} XP)</strong>. Because SYSTEM uses a hybrid rank gate, neglecting ${weakest.label} will lock future Rank promotions regardless of your total XP.</p>`;
+      } else {
+        title = 'RECOVERY PLAN';
+        body = `<ol class="list-decimal list-inside text-sm text-slate-200 space-y-1.5"><li>Switch Daily Capacity to <strong>LOW</strong> if overloaded.</li><li>Complete one <strong>${weakest.label}</strong> quest to stabilize your lowest stat.</li><li>Log every completed action—momentum beats perfection.</li></ol>`;
+      }
+      SoundEngine.click();
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <div class="text-[10px] font-tech uppercase tracking-[0.2em] text-holo/80">Simulated Local Intelligence</div>
+            <h3 class="font-display text-base font-bold text-white">${title}</h3>
+          </div>
+          <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white">✕</button>
+        </div>
+        <div class="p-4 rounded-xl bg-void/70 border border-holo/25">${body}</div>
+        <button onclick="closeModal()" class="w-full mt-4 py-2.5 rounded-xl bg-holo text-void text-sm font-bold">Acknowledged</button>
+      `);
+    }
+
+    function openResetConfirm() {
+      openModal(`
+        <div class="text-center space-y-3">
+          <h3 class="font-display text-lg font-bold text-alertRed">RESET HUNTER DATA?</h3>
+          <p class="text-sm text-slate-300">This permanently clears this device’s Hunter progress, quests, and history. Export a backup first if you want to keep your record.</p>
+          <div class="flex gap-2 pt-2">
+            <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-sm font-semibold">Cancel</button>
+            <button onclick="state = getDefaultState(); saveState(); closeModal(); render(); showToast('Hunter data reset. Fresh progression begins now.', 'info');" class="flex-1 py-2.5 rounded-xl bg-alertRed text-white text-sm font-bold">Confirm Reset</button>
+          </div>
+        </div>
+      `);
+    }
+
+    /* =====================================================================
+       7. NAVIGATION & RENDER HELPERS
+       ===================================================================== */
+    const NAV_ITEMS = [
+      { id: 'home', label: 'HOME', icon: 'M3 12l9-9 9 9M5 10v10h14V10' },
+      { id: 'quests', label: 'QUESTS', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 12l2 2 4-4' },
+      { id: 'stats', label: 'STATS', icon: 'M18 20V10M12 20V4M6 20v-6' },
+      { id: 'boss', label: 'BOSS', icon: 'M12 2l8 4v6c0 5.25-3.4 9.74-8 11-4.6-1.26-8-5.75-8-11V6l8-4z' },
+      { id: 'system', label: 'SYSTEM', icon: 'M12 15a3 3 0 100-6 3 3 0 000 6zm7.4-3a7.4 7.4 0 00-.1-1l2-1.6-2-3.4-2.4 1a7.4 7.4 0 00-1.7-1L14.8 3h-5.6l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 000 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 001.7 1l.4 2.6h5.6l.4-2.6a7.4 7.4 0 001.7-1l2.4 1 2-3.4-2-1.6c.1-.3.1-.7.1-1z' },
+    ];
+
+    function setTab(id) {
+      activeTab = id;
+      SoundEngine.click();
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function setQuestFilter(filter) {
+      questFilter = filter;
+      SoundEngine.click();
+      render();
+    }
+
+    function renderNav() {
+      const mobile = document.getElementById('mobile-nav-items');
+      const desktop = document.getElementById('desktop-nav');
+      mobile.innerHTML = NAV_ITEMS.map(item => {
+        const active = activeTab === item.id;
+        return `
+          <button onclick="setTab('${item.id}')" class="flex flex-col items-center justify-center gap-0.5 rounded-xl transition ${active ? 'text-holo' : 'text-slate-500 hover:text-slate-300'}">
+            <svg class="w-5 h-5 ${active ? 'drop-shadow-[0_0_8px_rgba(0,212,255,0.7)]' : ''}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="${active ? 2.2 : 1.7}">
+              <path stroke-linecap="round" stroke-linejoin="round" d="${item.icon}" />
+            </svg>
+            <span class="font-tech text-[10px] tracking-widest font-semibold">${item.label}</span>
+          </button>
+        `;
+      }).join('');
+
+      desktop.innerHTML = NAV_ITEMS.map(item => {
+        const active = activeTab === item.id;
+        return `
+          <button onclick="setTab('${item.id}')" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border text-sm font-tech tracking-widest font-semibold transition ${active ? 'bg-holo/15 border-holo/50 text-holo holo-glow' : 'border-transparent text-slate-400 hover:text-white hover:bg-white/5'}">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9"><path stroke-linecap="round" stroke-linejoin="round" d="${item.icon}" /></svg>
+            <span>${item.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function updateNotifBadge() {
+      const unread = state.notifications.filter(n => !n.read).length;
+      const badge = document.getElementById('notif-badge');
+      if (!badge) return;
+      badge.textContent = unread;
+      badge.classList.toggle('hidden', unread === 0);
+    }
+
+    function buildRadarSvg() {
+      const size = 260;
+      const cx = size / 2;
+      const cy = size / 2;
+      const maxR = 92;
+      const maxLevel = Math.max(5, ...ATTRIBUTE_META.map(a => getAttrLevel(state.attributes[a.key])));
+      const count = ATTRIBUTE_META.length;
+
+      const point = (idx, r) => {
+        const angle = (Math.PI * 2 * idx) / count - Math.PI / 2;
+        return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+      };
+
+      let grid = '';
+      for (let ring = 1; ring <= 4; ring++) {
+        const r = (maxR * ring) / 4;
+        const pts = ATTRIBUTE_META.map((_, i) => point(i, r).join(',')).join(' ');
+        grid += `<polygon points="${pts}" fill="none" stroke="rgba(0,212,255,0.16)" stroke-width="1" />`;
+      }
+
+      const axes = ATTRIBUTE_META.map((a, i) => {
+        const [x, y] = point(i, maxR);
+        const [lx, ly] = point(i, maxR + 22);
+        return `
+          <line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="rgba(0,212,255,0.18)" stroke-width="1" />
+          <text x="${lx}" y="${ly}" fill="#94a3b8" font-size="10" font-family="Rajdhani, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">${a.short}</text>
+        `;
+      }).join('');
+
+      const dataPts = ATTRIBUTE_META.map((a, i) => {
+        const lvl = getAttrLevel(state.attributes[a.key]);
+        const r = (Math.min(lvl, maxLevel) / maxLevel) * maxR;
+        return point(i, Math.max(14, r)).join(',');
+      }).join(' ');
+
+      return `
+        <svg viewBox="0 0 ${size} ${size}" class="w-full max-w-[260px] mx-auto">
+          ${grid}
+          ${axes}
+          <polygon points="${dataPts}" fill="rgba(0,212,255,0.22)" stroke="#00d4ff" stroke-width="2" />
+        </svg>
+      `;
+    }
+
+    /* =====================================================================
+       8. VIEW RENDERERS
+       ===================================================================== */
+    function renderHome() {
+      const lvl = getLevelProgress(state.hunter.totalXp);
+      const rank = getRankStatus();
+      const briefing = getCommanderBriefing();
+      const titleObj = ACHIEVEMENTS_DEF.find(a => a.id === state.hunter.equippedTitleId);
+      const activeQuests = state.quests.filter(q => q.status === 'active').slice(0, state.hunter.capacity === 'low' ? 2 : state.hunter.capacity === 'high' ? 5 : 3);
+      const bossPct = Math.round(((state.boss.maxHp - state.boss.hp) / state.boss.maxHp) * 100);
+
+      return `
+        <div class="space-y-4 tab-enter">
+          <!-- Hunter Identity Card -->
+          <section class="holo-panel rounded-2xl p-5 relative overflow-hidden">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div class="flex items-center gap-3.5">
+                <div class="w-16 h-16 rounded-2xl flex flex-col items-center justify-center border-2" style="border-color:${rank.currentRank.color}; background:rgba(5,8,17,0.85); box-shadow:0 0 20px ${rank.currentRank.color}44;">
+                  <span class="font-display text-2xl font-black leading-none" style="color:${rank.currentRank.color}">${rank.currentRank.code}</span>
+                  <span class="font-tech text-[9px] uppercase tracking-widest text-slate-400 mt-0.5">RANK</span>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <input value="${escapeHtml(state.hunter.name)}" onchange="state.hunter.name = this.value.trim() || 'Hunter'; saveState(); showToast('Hunter name updated.', 'info');" class="bg-transparent font-display text-lg sm:text-xl font-black text-white focus:outline-none focus:border-b border-holo max-w-[180px] sm:max-w-xs" aria-label="Edit Hunter Name" />
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 mt-1">
+                    <span class="text-xs font-tech uppercase tracking-wider px-2 py-0.5 rounded-md bg-rankGold/15 text-rankGold border border-rankGold/35">${rank.currentRank.name}</span>
+                    ${titleObj && state.unlockedAchievements.includes(titleObj.id) ? `<span class="text-xs font-tech text-ice">« ${titleObj.title} »</span>` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex gap-2">
+                <div class="px-3 py-2 rounded-xl bg-void/70 border border-holo/20 text-center">
+                  <div class="font-display text-base font-bold text-white">LV.${lvl.level}</div>
+                  <div class="font-tech text-[10px] uppercase tracking-wider text-slate-400">Level</div>
+                </div>
+                <div class="px-3 py-2 rounded-xl bg-void/70 border border-rankGold/25 text-center">
+                  <div class="font-display text-base font-bold text-rankGold">${state.hunter.streak}d</div>
+                  <div class="font-tech text-[10px] uppercase tracking-wider text-slate-400">Streak</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- XP Progress Bar -->
+            <div class="mt-4">
+              <div class="flex justify-between text-xs font-tech uppercase tracking-wider mb-1.5">
+                <span class="text-holo">Total XP: ${state.hunter.totalXp.toLocaleString()}</span>
+                <span class="text-slate-400">${lvl.inLevel} / ${lvl.needed} XP to Lv.${lvl.level + 1}</span>
+              </div>
+              <div class="h-2.5 rounded-full bg-void border border-holo/25 overflow-hidden">
+                <div class="xp-bar-fill h-full rounded-full" style="width:${lvl.pct}%"></div>
+              </div>
+            </div>
+
+            ${rank.restrictedRank ? `
+              <div class="mt-3 p-2.5 rounded-xl bg-alertRed/15 border border-alertRed/40 text-xs text-red-200 flex items-center gap-2">
+                <span class="font-bold text-alertRed">RANK LOCK:</span>
+                <span>You have XP for <strong>${rank.restrictedRank.code}-Rank</strong>, but <strong>${rank.weakest.label}</strong> is Lv.${rank.weakest.level} (requires Lv.${rank.restrictedRank.minAttrLevel}+).</span>
+              </div>
+            ` : ''}
+          </section>
+
+          <!-- Daily Capacity Selector -->
+          <section class="holo-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-tech text-xs uppercase tracking-widest text-holo">Daily Capacity</div>
+              <div class="text-xs text-slate-400">Adapts your recommended quest load</div>
+            </div>
+            <div class="flex bg-void/80 p-1 rounded-xl border border-holo/20 gap-1">
+              ${['low', 'normal', 'high'].map(cap => `
+                <button onclick="setCapacity('${cap}')" class="px-3.5 py-1.5 rounded-lg font-tech text-xs uppercase tracking-widest font-bold transition ${state.hunter.capacity === cap ? 'bg-holo text-void' : 'text-slate-400 hover:text-white'}">${cap}</button>
+              `).join('')}
+            </div>
+          </section>
+
+          <!-- Adaptive Daily Mission Generator -->
+          ${state.dailyQuestDate !== getNairobiDateString() ? `
+            <button onclick="generateDailyQuests()" class="w-full holo-panel rounded-2xl p-4 flex items-center justify-between text-left border border-holo/40 hover:bg-holo/10 transition">
+              <div><div class="font-display text-sm font-bold text-holo tracking-wider">DAILY MISSIONS READY</div><div class="text-xs text-slate-400">Generate a plan calibrated to your current attributes and capacity.</div></div>
+              <span class="font-tech text-xs text-holo">GENERATE →</span>
+            </button>
+          ` : ''}
+
+          <!-- Hidden Quest Mystery Alert -->
+          ${state.hiddenAvailable ? `
+            <button onclick="revealHiddenQuest()" class="w-full holo-panel-gold pulse-ring rounded-2xl p-4 flex items-center justify-between text-left hover:brightness-110 transition">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-rankGold/20 border border-rankGold/50 flex items-center justify-center text-rankGold font-display font-black">?</div>
+                <div>
+                  <div class="font-display text-sm font-bold text-rankGold tracking-wider">HIDDEN QUEST DETECTED</div>
+                  <div class="text-xs text-amber-200/80">Tap to reveal a surprise bonus XP mission</div>
+                </div>
+              </div>
+              <span class="font-tech text-xs uppercase tracking-widest text-rankGold">Reveal →</span>
+            </button>
+          ` : !state.quests.some(q => q.category === 'hidden' && q.status === 'active') ? `
+            <div class="rounded-xl border border-rankGold/20 bg-rankGold/5 p-3 text-xs text-amber-200/80">Hidden quest signal: ${Math.min(3, Number(state.hiddenQuestProgress) || 0)}/3 missions cleared.</div>
+          ` : ''}
+
+          <!-- AI Commander Briefing -->
+          <section class="holo-panel rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="font-display text-sm font-bold text-white tracking-wider">AI COMMANDER BRIEFING</div>
+              <span class="px-2 py-0.5 rounded-full text-[9px] font-tech uppercase tracking-widest bg-holo/10 text-holo border border-holo/30">Simulated Local Intelligence</span>
+            </div>
+            <div class="space-y-1.5 text-sm">
+              <p class="text-ice font-medium">Objective: <span class="text-white">${briefing.objective}</span></p>
+              <p class="text-xs text-slate-300">${briefing.observation}</p>
+              <p class="text-xs text-amber-300/90">${briefing.warning}</p>
+              <p class="text-[11px] text-slate-400">${briefing.capacityNote}</p>
+            </div>
+            <div class="grid grid-cols-3 gap-2 pt-1">
+              <button onclick="openCommanderModal('assessment')" class="py-2 rounded-xl border border-holo/30 bg-holo/10 text-holo font-tech text-xs uppercase tracking-wider hover:bg-holo/20 transition">Assessment</button>
+              <button onclick="openCommanderModal('attributes')" class="py-2 rounded-xl border border-holo/30 bg-holo/10 text-holo font-tech text-xs uppercase tracking-wider hover:bg-holo/20 transition">Attributes</button>
+              <button onclick="openCommanderModal('recovery')" class="py-2 rounded-xl border border-alertRed/35 bg-alertRed/10 text-red-300 font-tech text-xs uppercase tracking-wider hover:bg-alertRed/20 transition">Recovery</button>
+            </div>
+          </section>
+
+          <!-- Weekly Boss Summary Bar -->
+          <section onclick="setTab('boss')" class="holo-panel rounded-2xl p-4 cursor-pointer hover:border-holo/50 transition">
+            <div class="flex items-center justify-between mb-2">
+              <div>
+                <div class="font-tech text-[10px] uppercase tracking-widest text-alertRed">Sunday Boss Battle · ${state.boss.difficulty}</div>
+                <div class="font-display text-sm font-bold text-white">${escapeHtml(state.boss.name)}</div>
+              </div>
+              <span class="font-tech text-xs text-rankGold">+${state.boss.rewardXp} XP</span>
+            </div>
+            <div class="h-2 rounded-full bg-void overflow-hidden border border-alertRed/30">
+              <div class="h-full bg-gradient-to-r from-alertRed to-rankGold transition-all duration-500" style="width:${bossPct}%"></div>
+            </div>
+            <div class="flex justify-between text-[10px] text-slate-400 mt-1.5 font-tech uppercase">
+              <span>HP: ${state.boss.hp} / ${state.boss.maxHp}</span>
+              <span>${bossPct}% Defeated</span>
+            </div>
+          </section>
+
+          <!-- Active Quests Preview -->
+          <section class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h2 class="font-display text-sm font-bold text-white tracking-wider">PRIORITY MISSIONS</h2>
+              <button onclick="setTab('quests')" class="font-tech text-xs uppercase tracking-widest text-holo hover:underline">View All →</button>
+            </div>
+            ${activeQuests.length ? activeQuests.map(q => questCardHtml(q)).join('') : '<div class="holo-panel rounded-2xl p-6 text-center text-sm text-slate-400">All priority quests completed! Create a new mission in Quests.</div>'}
+          </section>
+        </div>
+      `;
+    }
+
+    function questCardHtml(q) {
+      const catBadge = {
+        main: 'bg-holo/15 text-holo border-holo/30',
+        side: 'bg-slate-700/40 text-slate-200 border-slate-500/30',
+        emergency: 'bg-alertRed/20 text-red-300 border-alertRed/50',
+        hidden: 'bg-rankGold/15 text-rankGold border-rankGold/40',
+      }[q.category] || 'bg-slate-700/40 text-slate-200';
+
+      const panelClass = q.category === 'emergency' ? 'holo-panel-red' : q.category === 'hidden' ? 'holo-panel-gold' : 'holo-panel';
+      return `
+        <div class="${panelClass} rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5 mb-1">
+              <span class="px-2 py-0.5 rounded-md border text-[10px] font-tech uppercase tracking-wider ${catBadge}">${q.category}</span>
+              <span class="px-2 py-0.5 rounded-md bg-white/5 text-slate-300 text-[10px] font-tech uppercase">${q.attribute}</span>
+              <span class="text-[10px] font-tech text-rankGold font-bold">+${q.xp} XP</span>
+            </div>
+            <div class="font-semibold text-sm text-white truncate">${escapeHtml(q.title)}</div>
+            <div class="text-xs text-slate-400 line-clamp-1 mt-0.5">${escapeHtml(q.description)}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${q.status === 'active' ? `
+              <button onclick="completeQuest('${q.id}')" class="px-3 py-2 rounded-xl bg-okGreen text-void text-xs font-bold hover:brightness-110 transition">Done</button>
+              <button onclick="openQuestModal('${q.id}')" class="p-2 rounded-xl bg-white/5 text-slate-300 hover:text-holo" title="Edit">✎</button>
+              <button onclick="deleteQuest('${q.id}')" class="p-2 rounded-xl bg-white/5 text-slate-400 hover:text-alertRed" title="Delete">✕</button>
+            ` : `
+              <span class="px-2.5 py-1 rounded-lg text-[10px] font-tech uppercase font-bold ${q.status === 'completed' ? 'bg-okGreen/15 text-okGreen border border-okGreen/30' : 'bg-alertRed/15 text-alertRed border border-alertRed/30'}">${q.status}</span>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderQuests() {
+      const filters = ['all', 'main', 'side', 'emergency', 'hidden', 'completed', 'missed'];
+      const filtered = state.quests.filter(q => {
+        if (questFilter === 'all') return q.status === 'active';
+        if (questFilter === 'completed') return q.status === 'completed';
+        if (questFilter === 'missed') return q.status === 'missed';
+        return q.status === 'active' && q.category === questFilter;
+      });
+
+      return `
+        <div class="space-y-4 tab-enter">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 class="font-display text-xl font-black text-white tracking-wider">MISSION BOARD</h1>
+              <p class="text-xs text-slate-400">Execute quests to earn XP & raise attributes</p>
+            </div>
+            <button onclick="openQuestModal()" class="px-4 py-2 rounded-xl bg-holo text-void font-tech text-xs uppercase tracking-widest font-bold holo-glow hover:bg-ice transition">+ New Quest</button>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="generateDailyQuests()" class="py-2.5 px-3 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase tracking-wider font-bold hover:bg-holo/20 transition">⚡ Generate Daily Missions</button>
+            <button onclick="revealHiddenQuest()" class="py-2.5 px-3 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase tracking-wider font-bold hover:bg-rankGold/20 transition">★ Reveal Hidden Quest</button>
+            <button onclick="simulateMissedDay()" class="py-2.5 px-3 rounded-xl border border-alertRed/40 bg-alertRed/10 text-red-300 font-tech text-xs uppercase tracking-wider font-bold hover:bg-alertRed/20 transition">⚠ Simulate Missed Day</button>
+          </div>
+
+          <!-- Filter Tabs -->
+          <div class="flex gap-1.5 overflow-x-auto pb-1">
+            ${filters.map(f => `
+              <button onclick="setQuestFilter('${f}')" class="shrink-0 px-3 py-1.5 rounded-xl font-tech text-xs uppercase tracking-wider font-semibold border transition ${questFilter === f ? 'bg-holo/20 border-holo text-holo' : 'bg-panel border-white/10 text-slate-400 hover:text-white'}">${f}</button>
+            `).join('')}
+          </div>
+
+          <div class="space-y-2.5">
+            ${filtered.length ? filtered.map(q => questCardHtml(q)).join('') : `<div class="holo-panel rounded-2xl p-8 text-center text-sm text-slate-400">No quests in "${questFilter}".</div>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStats() {
+      const rank = getRankStatus();
+      return `
+        <div class="space-y-4 tab-enter">
+          <h1 class="font-display text-xl font-black text-white tracking-wider">ATTRIBUTES & RANK</h1>
+
+          <!-- Radar + Overview -->
+          <section class="holo-panel rounded-2xl p-4 grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+            <div>${buildRadarSvg()}</div>
+            <div class="space-y-2.5">
+              ${ATTRIBUTE_META.map(a => {
+                const xp = state.attributes[a.key];
+                const lvl = getAttrLevel(xp);
+                const pct = xp % 100;
+                return `
+                  <div>
+                    <div class="flex justify-between text-xs font-tech uppercase tracking-wider">
+                      <span class="font-bold text-white">${a.label}</span>
+                      <span style="color:${a.color}">Lv.${lvl} · ${xp} XP</span>
+                    </div>
+                    <div class="h-1.5 rounded-full bg-void overflow-hidden mt-1">
+                      <div class="h-full rounded-full transition-all duration-500" style="width:${pct}%; background:${a.color}"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+
+          <!-- Manual Attribute XP Form -->
+          <section class="holo-panel rounded-2xl p-4">
+            <h2 class="font-display text-sm font-bold text-white tracking-wider mb-3">MANUAL XP AWARD</h2>
+            <form onsubmit="handleManualXp(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <select name="attribute" class="rounded-xl bg-void border border-holo/30 px-3 py-2 text-xs text-white">
+                ${ATTRIBUTE_META.map(a => `<option value="${a.key}">${a.label}</option>`).join('')}
+              </select>
+              <input name="xp" type="number" min="5" max="500" value="40" required class="rounded-xl bg-void border border-holo/30 px-3 py-2 text-xs text-white" placeholder="XP" />
+              <input name="note" type="text" required class="rounded-xl bg-void border border-holo/30 px-3 py-2 text-xs text-white" placeholder="Real-world activity..." />
+              <button type="submit" class="rounded-xl bg-holo text-void font-tech text-xs uppercase font-bold py-2 hover:bg-ice transition">Award XP</button>
+            </form>
+          </section>
+
+          <!-- Rank Ladder -->
+          <section class="holo-panel rounded-2xl p-4 space-y-2">
+            <h2 class="font-display text-sm font-bold text-white tracking-wider mb-2">RANK PROGRESSION LADDER</h2>
+            ${RANKS.map((r, i) => {
+              const unlocked = i <= rank.currentRankIndex;
+              return `
+                <div class="flex items-center justify-between p-2.5 rounded-xl border ${unlocked ? 'border-holo/35 bg-holo/5' : 'border-white/10 bg-void/40 opacity-65'}">
+                  <div class="flex items-center gap-3">
+                    <span class="font-display font-black w-10 text-center" style="color:${r.color}">${r.code}</span>
+                    <div>
+                      <div class="text-sm font-semibold text-white">${r.name}</div>
+                      <div class="text-[10px] text-slate-400 font-tech uppercase">${r.minXp.toLocaleString()} XP · Min Attr Lv.${r.minAttrLevel}</div>
+                    </div>
+                  </div>
+                  <span class="font-tech text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md ${unlocked ? 'bg-okGreen/15 text-okGreen' : 'bg-white/5 text-slate-400'}">${unlocked ? 'Unlocked' : 'Locked'}</span>
+                </div>
+              `;
+            }).join('')}
+          </section>
+        </div>
+      `;
+    }
+
+    function handleManualXp(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const attr = String(fd.get('attribute'));
+      const xp = Math.max(5, Math.min(500, parseInt(fd.get('xp'), 10) || 25));
+      const note = String(fd.get('note')).trim();
+      awardXp(xp, attr, `Manual XP: ${note}`, 'manual');
+      SoundEngine.complete();
+      showToast(`+${xp} XP awarded to ${attr.toUpperCase()}`, 'success');
+      saveState();
+      render();
+    }
+
+    function renderBoss() {
+      const b = state.boss;
+      const pct = Math.round((b.hp / b.maxHp) * 100);
+      return `
+        <div class="space-y-4 tab-enter">
+          <div class="flex items-center justify-between">
+            <h1 class="font-display text-xl font-black text-white tracking-wider">SUNDAY BOSS BATTLE</h1>
+            <span class="px-2.5 py-1 rounded-lg bg-alertRed/15 border border-alertRed/40 text-red-300 font-tech text-xs uppercase tracking-wider">Week ${b.weekNumber} · ${b.difficulty}</span>
+          </div>
+
+          <section class="${b.defeated ? 'holo-panel-gold' : 'holo-panel-red'} rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="font-tech text-xs uppercase tracking-widest ${b.defeated ? 'text-rankGold' : 'text-alertRed'}">${b.defeated ? '★ BOSS DEFEATED' : 'ACTIVE THREAT'}</div>
+                <h2 class="font-display text-2xl font-black text-white mt-0.5">${escapeHtml(b.name)}</h2>
+              </div>
+              <div class="text-right">
+                <div class="font-display text-lg font-bold text-rankGold">+${b.rewardXp} XP</div>
+                <div class="font-tech text-[10px] uppercase text-slate-400">Victory Reward</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-tech uppercase mb-1">
+                <span class="text-white">HP: ${b.hp} / ${b.maxHp}</span>
+                <span class="text-slate-300">${pct}% Remaining</span>
+              </div>
+              <div class="h-3 rounded-full bg-void border border-white/15 overflow-hidden">
+                <div class="h-full transition-all duration-500 ${b.defeated ? 'bg-rankGold' : 'bg-gradient-to-r from-red-600 to-orange-500'}" style="width:${pct}%"></div>
+              </div>
+            </div>
+
+            ${b.defeated && !b.rewardClaimed ? `
+              <button onclick="claimBossReward()" class="w-full py-3 rounded-xl bg-rankGold text-void font-display font-bold tracking-wider hover:bg-amber-300 transition">
+                CLAIM +${b.rewardXp} XP & ADVANCE WEEK
+              </button>
+            ` : b.defeated && b.rewardClaimed ? '<p class="text-center text-xs text-okGreen">Reward claimed. The next boss arrives on Monday.</p>' : ''}
+          </section>
+
+          <section class="space-y-2.5">
+            <h3 class="font-display text-sm font-bold text-white tracking-wider">5 AUTO-TRACKED OBJECTIVES</h3>
+            <p class="text-xs text-slate-500">Progress is calculated from completed missions during the current Nairobi week. No manual check-offs.</p>
+            ${b.objectives.map(o => `
+              <div class="w-full text-left holo-panel rounded-2xl p-4 gap-3 ${o.completed ? 'border-okGreen/50 bg-okGreen/5' : ''}">
+                <div>
+                  <div class="font-semibold text-sm ${o.completed ? 'text-okGreen line-through' : 'text-white'}">${escapeHtml(o.title)}</div>
+                  <div class="text-xs text-slate-400">${escapeHtml(o.area)}</div>
+                  <div class="h-1.5 rounded-full bg-void overflow-hidden mt-2"><div class="h-full ${o.completed ? 'bg-okGreen' : 'bg-holo'}" style="width:${Math.round((o.progress / o.target) * 100)}%"></div></div>
+                  <div class="text-[10px] text-slate-500 mt-1 font-tech">${o.progress}/${o.target} VERIFIED</div>
+                </div>
+                <div class="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${o.completed ? 'bg-okGreen border-okGreen text-void font-bold' : 'border-holo/40 text-transparent'}">✓</div>
+              </div>
+            `).join('')}
+          </section>
+        </div>
+      `;
+    }
+
+    function renderSystem() {
+      return `
+        <div class="space-y-4 tab-enter">
+          <h1 class="font-display text-xl font-black text-white tracking-wider">SYSTEM & SETTINGS</h1>
+
+          <!-- Titles / Achievements -->
+          <section class="holo-panel rounded-2xl p-4">
+            <h2 class="font-display text-sm font-bold text-white tracking-wider mb-3">TITLES & ACHIEVEMENTS</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              ${ACHIEVEMENTS_DEF.map(a => {
+                const unlocked = state.unlockedAchievements.includes(a.id);
+                const equipped = state.hunter.equippedTitleId === a.id;
+                return `
+                  <div class="p-3 rounded-xl border ${equipped ? 'border-rankGold bg-rankGold/10' : unlocked ? 'border-holo/35 bg-holo/5' : 'border-white/10 bg-void/50 opacity-55'} flex items-center justify-between gap-2">
+                    <div>
+                      <div class="font-tech text-sm font-bold ${unlocked ? 'text-rankGold' : 'text-slate-400'}">${a.title}</div>
+                      <div class="text-[11px] text-slate-400">${a.desc}</div>
+                    </div>
+                    ${unlocked ? `<button onclick="state.hunter.equippedTitleId='${a.id}'; saveState(); render(); showToast('Equipped: ${a.title}', 'gold');" class="px-2.5 py-1 rounded-lg text-[10px] font-tech uppercase font-bold ${equipped ? 'bg-rankGold text-void' : 'border border-holo/40 text-holo'}">${equipped ? 'Active' : 'Equip'}</button>` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+
+          <!-- Settings -->
+          <section class="holo-panel rounded-2xl p-4 space-y-3">
+            <h2 class="font-display text-sm font-bold text-white tracking-wider">SETTINGS & DATA</h2>
+            <div class="flex items-center justify-between text-sm">
+              <span>UI Sound Effects (Web Audio)</span>
+              <button onclick="toggleSound(); render();" class="px-3 py-1 rounded-lg font-tech text-xs uppercase font-bold ${state.settings.soundEnabled ? 'bg-okGreen text-void' : 'bg-slate-700 text-slate-300'}">${state.settings.soundEnabled ? 'ON' : 'OFF'}</button>
+            </div>
+            <div class="border-t border-white/10 pt-3 space-y-3">
+              <div class="flex items-center justify-between gap-3">
+                <div><div class="text-sm text-white font-semibold">Hunter Reminders</div><div class="text-[10px] text-slate-500">Africa/Nairobi · checked while SYSTEM is open</div></div>
+                <button onclick="toggleReminders()" class="px-3 py-1 rounded-lg font-tech text-xs uppercase font-bold ${state.settings.remindersEnabled ? 'bg-okGreen text-void' : 'bg-slate-700 text-slate-300'}">${state.settings.remindersEnabled ? 'ON' : 'OFF'}</button>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="text-xs text-slate-400">Morning briefing<input aria-label="Morning reminder time" type="time" value="${escapeHtml(state.settings.morningReminder || '06:00')}" onchange="setReminderTime('morningReminder', this.value)" class="block mt-1 w-full rounded-lg bg-void border border-holo/30 px-2 py-2 text-white" /></label>
+                <label class="text-xs text-slate-400">Nightly review<input aria-label="Evening reminder time" type="time" value="${escapeHtml(state.settings.eveningReminder || '21:00')}" onchange="setReminderTime('eveningReminder', this.value)" class="block mt-1 w-full rounded-lg bg-void border border-holo/30 px-2 py-2 text-white" /></label>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="requestBrowserNotif()" class="py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase">Enable Notifications</button>
+                <button onclick="sendTestNotification()" class="py-2 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase">Test Reminder</button>
+              </div>
+              <p class="text-[10px] leading-relaxed text-slate-500">Browser reminders are delivered while the app is open or active. iPhone does not guarantee locally scheduled web notifications after the app is closed. Reliable background delivery needs a push server.</p>
+            </div>
+            <div class="flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-2">
+              <span>Timezone: <strong class="text-white">Africa/Nairobi</strong></span>
+              <span>Build 1.4.0 · Local-first</span>
+            </div>
+            <button onclick="showInstallHelp()" class="w-full py-2 rounded-xl border border-rankGold/35 bg-rankGold/10 text-rankGold font-tech text-xs uppercase tracking-wider">Install SYSTEM on this device</button>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
+              <button onclick="exportData()" class="py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase font-bold">Export JSON</button>
+              <label class="py-2 rounded-xl border border-okGreen/40 bg-okGreen/10 text-okGreen font-tech text-xs uppercase font-bold text-center cursor-pointer">
+                Import JSON
+                <input type="file" accept="application/json" onchange="importData(event)" class="hidden" />
+              </label>
+              <button onclick="openResetConfirm()" class="py-2 rounded-xl border border-alertRed/40 bg-alertRed/10 text-red-300 font-tech text-xs uppercase font-bold">Reset SYSTEM</button>
+            </div>
+          </section>
+
+          <!-- Activity History -->
+          <section class="holo-panel rounded-2xl p-4">
+            <h2 class="font-display text-sm font-bold text-white tracking-wider mb-3">ACTIVITY HISTORY</h2>
+            <div class="space-y-2 max-h-60 overflow-y-auto">
+              ${state.history.slice(0, 20).map(h => `
+                <div class="flex items-center justify-between text-xs p-2 rounded-lg bg-void/60 border border-white/5">
+                  <div>
+                    <div class="text-slate-200">${escapeHtml(h.label)}</div>
+                    <div class="text-[10px] text-slate-500">${formatTime(h.timestamp)}</div>
+                  </div>
+                  <span class="font-tech font-bold ${h.xp > 0 ? 'text-okGreen' : 'text-alertRed'}">${h.xp > 0 ? '+' + h.xp + ' XP' : 'MISSED'}</span>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function formatTime(iso) {
+      try {
+        return new Date(iso).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      } catch (_) {
+        return iso;
+      }
+    }
+
+    function render() {
+      syncBossProgress();
+      renderNav();
+      updateNotifBadge();
+      updateSoundIcon();
+      const main = document.getElementById('app-main');
+      if (activeTab === 'home') main.innerHTML = renderHome();
+      else if (activeTab === 'quests') main.innerHTML = renderQuests();
+      else if (activeTab === 'stats') main.innerHTML = renderStats();
+      else if (activeTab === 'boss') main.innerHTML = renderBoss();
+      else main.innerHTML = renderSystem();
+    }
+
+    function startClock() {
+      const el = document.getElementById('sidebar-clock');
+      if (!el) return;
+      const tick = () => {
+        el.textContent = new Date().toLocaleTimeString('en-KE', { timeZone: 'Africa/Nairobi', hour12: false });
+      };
+      tick();
+      setInterval(tick, 1000);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const today = getNairobiDateString();
+      if (state.dailyQuestDate && state.dailyQuestDate !== today) {
+        state.quests.forEach(q => { if (q.dailyGenerated && q.status === 'active' && q.deadline < today) q.status = 'expired'; });
+      }
+      syncBossProgress();
+      render();
+      startClock();
+      registerSystemPWA();
+      checkScheduledReminders();
+      setInterval(checkScheduledReminders, 15000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkScheduledReminders(); render(); } });
+      if (!state.dailyQuestDate || state.dailyQuestDate !== today) generateDailyQuests();
+      saveState();
+    });
+  </script>
+</body>
+</html>
