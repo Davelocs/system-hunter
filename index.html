@@ -182,7 +182,7 @@
       </div>
       <div>
         <div class="font-display text-xl font-black tracking-widest text-white text-glow">SYSTEM</div>
-        <div class="font-tech text-[11px] uppercase tracking-[0.2em] text-holo/80">Hunter OS v2.0 · ATLAS</div>
+        <div class="font-tech text-[11px] uppercase tracking-[0.2em] text-holo/80">Hunter OS v3.0 · ATLAS</div>
       </div>
     </div>
 
@@ -250,7 +250,7 @@
        1. CONSTANTS & CONFIGURATION
        ===================================================================== */
     const STORAGE_KEY = 'SYSTEM_HUNTER_OS_V1';
-    const SYSTEM_VERSION = '2.0.0';
+    const SYSTEM_VERSION = '3.0.0';
     const SYSTEM_TIMEZONE = 'Africa/Nairobi';
 
     function getNairobiDateString(date = new Date()) {
@@ -1250,46 +1250,53 @@
     }
 
     /* =====================================================================
-       ATLAS VOICE COMMANDER — browser-native speech, no API key required
+       ATLAS VOICE COMMANDER — local, free, device-native speech
        ===================================================================== */
     let atlasRecognition = null;
     let atlasWakeActive = false;
-    let atlasAwaitingCommand = false;
+    let atlasSpeechQueue = [];
+    let atlasSpeechBusy = false;
 
     function atlasStatus(message) {
       const el = document.getElementById('atlas-voice-status');
       if (el) el.textContent = message;
     }
-
+    function atlasTranscript(message) {
+      const el = document.getElementById('atlas-transcript');
+      if (el) el.textContent = message || 'Your recognised words will appear here.';
+    }
     function atlasGetVoice() {
       if (!('speechSynthesis' in window)) return null;
       const voices = window.speechSynthesis.getVoices() || [];
+      const savedURI = localStorage.getItem('system_atlas_voice_uri');
+      if (savedURI) { const chosen = voices.find(v => v.voiceURI === savedURI); if (chosen) return chosen; }
       const english = voices.filter(v => /^en(-|_)/i.test(v.lang));
       const british = english.filter(v => /^en-GB/i.test(v.lang));
-      const maleHints = /daniel|oliver|arthur|george|james|ryan|male|uk english male/i;
-      return british.find(v => maleHints.test(v.name)) || british[0] || english.find(v => maleHints.test(v.name)) || english[0] || voices[0] || null;
+      const preferred = /daniel|oliver|arthur|george|james|ryan|google uk english male|male/i;
+      return british.find(v => preferred.test(v.name)) || british.find(v => /enhanced|premium/i.test(v.name)) || british[0] || english.find(v => preferred.test(v.name)) || english[0] || voices[0] || null;
     }
-
     function atlasSpeak(text, onEnd) {
-      if (!('speechSynthesis' in window)) {
-        atlasStatus('Speech playback is not supported by this browser.');
-        showToast('This browser does not support speech playback.', 'danger');
-        return;
-      }
+      if (!('speechSynthesis' in window)) { atlasStatus('Speech playback is not supported on this browser.'); return; }
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(String(text || ''));
+      atlasSpeechQueue = String(text || '').match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [String(text || '')];
+      atlasSpeechQueue = atlasSpeechQueue.map(x => x.trim()).filter(Boolean);
+      atlasSpeechBusy = true;
       const voice = atlasGetVoice();
-      if (voice) utterance.voice = voice;
-      utterance.lang = voice?.lang || 'en-GB';
-      utterance.rate = 0.91;
-      utterance.pitch = 0.82;
-      utterance.volume = 1;
-      utterance.onstart = () => atlasStatus('ATLAS SPEAKING · ' + (voice ? voice.name : 'device voice'));
-      utterance.onend = () => { atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); };
-      utterance.onerror = () => atlasStatus('Voice playback interrupted.');
-      window.speechSynthesis.speak(utterance);
+      const speakNext = () => {
+        const sentence = atlasSpeechQueue.shift();
+        if (!sentence) { atlasSpeechBusy = false; atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); return; }
+        const u = new SpeechSynthesisUtterance(sentence);
+        if (voice) u.voice = voice;
+        u.lang = voice?.lang || 'en-GB';
+        // Near-normal pace and pitch sound less synthetic than the previous low-pitch/slow settings.
+        u.rate = 0.96; u.pitch = 0.98; u.volume = 1;
+        u.onstart = () => atlasStatus('ATLAS SPEAKING · ' + (voice ? voice.name : 'device voice'));
+        u.onend = () => { if (atlasSpeechQueue.length) speakNext(); else { atlasSpeechBusy = false; atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); } };
+        u.onerror = () => { atlasSpeechBusy = false; atlasSpeechQueue = []; atlasStatus('Voice playback interrupted.'); };
+        window.speechSynthesis.speak(u);
+      };
+      speakNext();
     }
-
     function atlasBuildBriefing(mode = 'morning') {
       const today = getNairobiDateString();
       const briefing = getCommanderBriefing();
@@ -1298,130 +1305,89 @@
       const dueToday = active.filter(q => q.deadline === today || q.dailyGenerated);
       const missed = state.quests.filter(q => q.status === 'missed' || q.status === 'expired');
       const completedToday = state.history.filter(h => h.type === 'quest' && h.timestamp && getNairobiDateString(new Date(h.timestamp)) === today);
-      const weakest = getWeakestAttribute();
-      const strongest = getStrongestAttribute();
+      const weakest = getWeakestAttribute(), strongest = getStrongestAttribute();
       const completedDaily = state.quests.filter(q => q.dailyGenerated && q.deadline === today && q.status === 'completed').length;
       const dailyTotal = state.quests.filter(q => q.dailyGenerated && q.deadline === today).length;
-      const dueNames = dueToday.slice(0, 5).map(q => q.title);
-      if (mode === 'night') {
-        return `Hunter, this is your nightly review. You completed ${completedToday.length} quests today and earned ${completedToday.reduce((sum, h) => sum + (Number(h.xp) || 0), 0)} experience points from those completions. ${dailyTotal ? `Your daily mission score is ${completedDaily} out of ${dailyTotal}.` : 'No daily mission set was recorded today.'} You have ${active.length} active tasks remaining and ${missed.length} missed or expired tasks on record. Your weakest attribute is ${weakest.label}, level ${weakest.level}. Your strongest is ${strongest.label}, level ${strongest.level}. Current rank: ${rank.currentRank.code}, ${rank.currentRank.name}. ${completedToday.length ? 'You made progress. Protect the momentum.' : 'No completed quests were recorded today. Do not disguise inactivity as preparation. Choose one clear task for tomorrow.'} ${briefing.observation}`;
-      }
-      return `Welcome back, Hunter. ATLAS online. Your current rank is ${rank.currentRank.code}, ${rank.currentRank.name}. Total experience: ${state.hunter.totalXp}. Your current streak is ${state.hunter.streak} days. You have ${active.length} active tasks, including ${dueToday.length} due or daily tasks, and ${missed.length} missed or expired tasks. ${dailyTotal ? `Today's daily missions: ${completedDaily} of ${dailyTotal} complete.` : 'Your daily missions are not yet generated.'} Your weakest attribute is ${weakest.label}, level ${weakest.level}. Your strongest attribute is ${strongest.label}, level ${strongest.level}. ${dueNames.length ? `Your outstanding priorities are: ${dueNames.join(', ')}.` : 'No active tasks are waiting. Create your next objective.'} ${briefing.objective} ${briefing.observation} ${briefing.capacityNote}`;
+      if (mode === 'night') return `Good evening, ${state.hunter.name}. Here is your daily review. You completed ${completedToday.length} quests and earned ${completedToday.reduce((sum,h)=>sum+(Number(h.xp)||0),0)} XP today. ${dailyTotal ? `You cleared ${completedDaily} of ${dailyTotal} daily missions.` : 'No daily mission set was recorded.'} You have ${active.length} active tasks and ${missed.length} missed or expired tasks. ${weakest.label} is your lowest attribute at level ${weakest.level}; ${strongest.label} leads at level ${strongest.level}. You are Rank ${rank.currentRank.code}, ${rank.currentRank.name}. ${completedToday.length ? 'You moved forward today. Keep that momentum.' : 'Today was quiet. No drama. Pick one clear priority and make tomorrow count.'}`;
+      const due = active.filter(q => q.deadline === today || q.dailyGenerated).slice(0,3).map(q=>q.title);
+      return `Good to have you back, ${state.hunter.name}. ATLAS is online. You are Rank ${rank.currentRank.code}, level ${getLevelProgress(state.hunter.totalXp).level}, with ${state.hunter.totalXp} total experience points and a ${state.hunter.streak} day streak. You have ${active.length} active quests and ${missed.length} missed or expired. ${dailyTotal ? `Today's missions: ${completedDaily} of ${dailyTotal} complete.` : 'Your daily missions have not been generated yet.'} Your strongest attribute is ${strongest.label}. The area needing the most attention is ${weakest.label}, level ${weakest.level}. ${due.length ? `Your immediate priorities are ${due.join(', ')}.` : 'Your immediate task list is clear.'} ${briefing.objective}. ${briefing.observation}`;
+    }
+    function atlasSpeakBriefing(mode='morning') { const t=atlasBuildBriefing(mode); atlasSpeak(t); return t; }
+    function atlasStopSpeaking() { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); atlasSpeechQueue=[]; atlasSpeechBusy=false; atlasStatus('ATLAS muted.'); }
+    function atlasPopulateVoices() {
+      const select=document.getElementById('atlas-voice-select'); if(!select || !('speechSynthesis' in window)) return;
+      const voices=window.speechSynthesis.getVoices().filter(v=>/^en(-|_)/i.test(v.lang));
+      if(!voices.length) { select.innerHTML='<option value="">Use device default voice</option>'; return; }
+      const saved=localStorage.getItem('system_atlas_voice_uri')||'';
+      select.innerHTML='<option value="">Automatic · best available</option>'+voices.map(v=>`<option value="${String(v.voiceURI).replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" ${v.voiceURI===saved?'selected':''}>${v.name} · ${v.lang}${v.default?' · Default':''}</option>`).join('');
+    }
+    function atlasSetVoice(uri) { if(uri) localStorage.setItem('system_atlas_voice_uri',uri); else localStorage.removeItem('system_atlas_voice_uri'); atlasSpeak('Voice preference updated. This is the voice I will use when available.'); }
+
+    function atlasHelpText() {
+      return 'You can ask me about your status, rank, level, experience, streak, attributes, weakest area, strongest area, active quests, incomplete tasks, missed quests, daily missions, boss battle, or a nightly review. Try: How am I doing? What should I focus on? How many quests are left? Which attribute is weakest? How much XP until my next level? Give me my nightly review. You can also say stop talking.';
+    }
+    function atlasHandleCommand(raw) {
+      const command = String(raw || '').toLowerCase().replace(/[’']/g,'').replace(/\s+/g,' ').trim();
+      if (!command) { atlasSpeak('I did not catch that. Try again, or type your question.'); return; }
+      const active = state.quests.filter(q=>q.status==='active');
+      const missed = state.quests.filter(q=>q.status==='missed'||q.status==='expired');
+      const weak=getWeakestAttribute(), strong=getStrongestAttribute(), rank=getRankStatus(), level=getLevelProgress(state.hunter.totalXp);
+      if (/\b(stop|quiet|silence|cancel|shut up)\b/.test(command)) { window.speechSynthesis?.cancel(); atlasSpeechQueue=[]; atlasSpeechBusy=false; atlasStatus('ATLAS muted.'); return; }
+      if (/\b(help|commands|what can you do|how do i talk)\b/.test(command)) { atlasSpeak(atlasHelpText()); return; }
+      if (/\b(night|nightly|evening|daily review|how did i do today|review my day)\b/.test(command)) { atlasSpeakBriefing('night'); return; }
+      if (/\b(briefing|good morning|start my day|daily plan|what should i do today|focus on today)\b/.test(command)) { atlasSpeakBriefing('morning'); return; }
+      if (/\b(weakest|weak|lagging|behind|needs work|worst attribute)\b/.test(command)) { const related=active.filter(q=>q.attribute===weak.key); atlasSpeak(`${weak.label} is currently your lowest attribute at level ${weak.level}, with ${weak.xp} XP. ${related.length ? `You have ${related.length} active quests supporting it: ${related.slice(0,3).map(q=>q.title).join(', ')}.` : 'You have no active quest targeting it. Consider adding one.'}`); return; }
+      if (/\b(strongest|best attribute|highest attribute|doing best)\b/.test(command)) { atlasSpeak(`${strong.label} is your strongest attribute, currently level ${strong.level}, with ${strong.xp} XP. Keep it strong, but do not neglect your weaker areas.`); return; }
+      if (/\b(attribute|stats|statistics|show my stats|my abilities)\b/.test(command)) { atlasSpeak(`Your current attributes are: ${ATTRIBUTE_META.map(a=>`${a.label}, level ${getAttrLevel(state.attributes[a.key])}`).join('; ')}. Your strongest is ${strong.label}; your weakest is ${weak.label}.`); return; }
+      if (/\b(rank|ranking|what rank|how far.*rank)\b/.test(command)) { atlasSpeak(`You are Rank ${rank.currentRank.code}, ${rank.currentRank.name}. Your total experience is ${state.hunter.totalXp}. ${rank.restrictedRank ? `${rank.restrictedRank.code} rank is currently restricted because ${rank.weakest.label} needs to reach level ${rank.restrictedRank.minAttrLevel}.` : 'Your rank requirements are currently satisfied.'}`); return; }
+      if (/\b(level|next level|level up)\b/.test(command)) { atlasSpeak(`You are level ${level.level}. You have earned ${level.inLevel} of ${level.needed} XP toward level ${level.level+1}. ${level.needed-level.inLevel} more XP to go.`); return; }
+      if (/\b(total xp|how much xp|experience points|my xp)\b/.test(command)) { atlasSpeak(`You have ${state.hunter.totalXp} total experience points. You are level ${level.level}, with ${level.inLevel} of ${level.needed} XP toward your next level.`); return; }
+      if (/\b(capacity|workload|how much should i do|overloaded)\b/.test(command)) { const cap=String(state.hunter.capacity||'normal'); atlasSpeak(`Your daily capacity is set to ${cap}. ${cap==='low'?'Keep the workload light and focus on the essentials.':cap==='high'?'You have selected a higher workload. Protect recovery and avoid stacking too many demanding tasks.':'Your workload is set to normal. Aim for a balanced, sustainable day.'}`); return; }
+      if (/\b(daily missions|todays missions|today missions|daily quest)\b/.test(command)) { const today=getNairobiDateString(); const daily=state.quests.filter(q=>q.dailyGenerated&&q.deadline===today); const done=daily.filter(q=>q.status==='completed').length; atlasSpeak(daily.length?`You have completed ${done} of ${daily.length} daily missions. ${daily.filter(q=>q.status==='active').map(q=>q.title).slice(0,4).join(', ')||'No daily missions remain active.'}`:'Your daily missions have not been generated yet. Open Quests to generate them.'); return; }
+      if (/\b(streak|consistency|consecutive days)\b/.test(command)) { atlasSpeak(`Your current consistency streak is ${state.hunter.streak} days. Protect it with a small meaningful action today.`); return; }
+      if (/\b(missed|expired|failed|overdue)\b/.test(command)) { atlasSpeak(missed.length ? `You have ${missed.length} missed or expired quests. ${missed.slice(0,4).map(q=>q.title).join(', ')}.` : 'No missed or expired quests are currently recorded.'); return; }
+      if (/\b(boss|battle|sunday challenge)\b/.test(command)) { atlasSpeak(`Your current boss is ${state.boss.name}. It has ${state.boss.hp} of ${state.boss.maxHp} health remaining. Your reward is ${state.boss.rewardXp} XP. Open the Boss tab for the battle details.`); return; }
+      if (/\b(quest|quests|task|tasks|remaining|incomplete|pending|left to do)\b/.test(command)) { atlasSpeak(active.length ? `You have ${active.length} active quests. ${active.slice(0,6).map(q=>`${q.title}, worth ${q.xp} XP`).join('; ')}.` : 'You have no active quests. Your task list is clear.'); return; }
+      if (/\b(hello|hi atlas|hey atlas|are you there|who are you)\b/.test(command)) { atlasSpeak(`I'm ATLAS, your SYSTEM commander. I track your progress, help you understand your stats and keep your priorities clear. What do you need, Hunter?`); return; }
+      if (/\b(progress|status|how am i doing|how am i|overview|report)\b/.test(command)) { atlasSpeakBriefing('morning'); return; }
+      atlasSpeak(`I heard: ${raw}. I can answer questions about your SYSTEM progress, quests, rank, experience, attributes, streak and boss battle. Say help to hear examples, or type a more specific question.`);
     }
 
-    function atlasSpeakBriefing(mode = 'morning') {
-      const text = atlasBuildBriefing(mode);
-      atlasSpeak(text);
-      return text;
-    }
-
-    function atlasHandleCommand(text) {
-      const command = String(text || '').toLowerCase().trim();
-      if (!command) return;
-      if (/\b(stop|quiet|silence|cancel)\b/.test(command)) {
-        window.speechSynthesis?.cancel();
-        atlasSpeak('Voice output stopped. Standing by.');
-      } else if (/\b(night|review|evening|today.*done|daily review)\b/.test(command)) {
-        atlasSpeakBriefing('night');
-      } else if (/\b(weak|lag|behind|attribute|weakness)\b/.test(command)) {
-        const w = getWeakestAttribute();
-        const related = state.quests.filter(q => q.status === 'active' && q.attribute === w.key);
-        atlasSpeak(`Your weakest attribute is ${w.label}, level ${w.level}, with ${w.xp} experience points. There are ${related.length} active tasks targeting this attribute. ${related.length ? related.slice(0,3).map(q => q.title).join(', ') : 'Create a focused task for this area.'}`);
-      } else if (/\b(task|tasks|quest|quests|remaining|incomplete|pending)\b/.test(command)) {
-        const pending = state.quests.filter(q => q.status === 'active');
-        atlasSpeak(pending.length ? `You have ${pending.length} active tasks. ${pending.slice(0,6).map(q => q.title).join('. ')}.` : 'You have no active tasks. Your board is clear.');
-      } else if (/\b(progress|status|brief|briefing|rank|xp|experience)\b/.test(command)) {
-        atlasSpeakBriefing('morning');
-      } else {
-        atlasSpeak('Command not recognised. Say briefing, tasks, weakest attribute, nightly review, or stop.');
-      }
-    }
-
-    function atlasToggleWakeWord() {
+    function atlasStartListening() {
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (atlasWakeActive) {
-        atlasWakeActive = false;
-        atlasAwaitingCommand = false;
-        state.settings.atlasWakeEnabled = false;
-        saveState();
-        try { atlasRecognition?.stop(); } catch (_) {}
-        atlasRecognition = null;
-        atlasStatus('Wake-word listening disabled.');
-        updateAtlasWakeButtons();
-        return;
-      }
-      if (!Recognition) {
-        atlasStatus('Wake-word recognition is unavailable here. Use Hear briefing instead.');
-        showToast('This browser does not support wake-word recognition. Try the microphone fallback on a supported browser.', 'info');
-        return;
-      }
+      if (!Recognition) { atlasStatus('Voice recognition is not available in this browser. Type your question below instead.'); showToast('Speech recognition is not supported here. Use the text box.', 'info'); return; }
       try {
+        if (atlasRecognition) { try { atlasRecognition.abort(); } catch(_){} }
         atlasRecognition = new Recognition();
-        atlasRecognition.lang = 'en-GB';
-        atlasRecognition.continuous = true;
-        atlasRecognition.interimResults = true;
-        atlasRecognition.onresult = event => {
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const transcript = event.results[i][0].transcript.toLowerCase().trim();
-            if (!event.results[i].isFinal) continue;
-            if (/\b(hey\s+)?atlas\b/.test(transcript)) {
-              const remainder = transcript.replace(/^.*?\b(hey\s+)?atlas\b\s*/,'').trim();
-              if (remainder) atlasHandleCommand(remainder);
-              else {
-                atlasAwaitingCommand = true;
-                atlasSpeak('I am listening, Hunter.');
-                atlasStatus('ATLAS AWAKE · Speak a command.');
-              }
-            } else if (atlasAwaitingCommand) {
-              atlasAwaitingCommand = false;
-              atlasHandleCommand(transcript);
-            }
+        atlasRecognition.lang = 'en-GB'; atlasRecognition.continuous = false; atlasRecognition.interimResults = true; atlasRecognition.maxAlternatives = 4;
+        let finalText='';
+        atlasRecognition.onstart=()=>{atlasStatus('LISTENING · Speak naturally.');atlasTranscript('Listening…');const b=document.getElementById('atlas-mic-btn');if(b)b.textContent='Listening…';};
+        atlasRecognition.onresult=event=>{
+          let interim='';
+          for(let i=event.resultIndex;i<event.results.length;i++){
+            const t=event.results[i][0].transcript;
+            if(event.results[i].isFinal) finalText += ' '+t; else interim += t;
           }
+          atlasTranscript((finalText+' '+interim).trim() || 'Listening…');
         };
-        atlasRecognition.onerror = event => {
-          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-            atlasWakeActive = false; state.settings.atlasWakeEnabled = false; saveState(); updateAtlasWakeButtons();
-            atlasStatus('Microphone permission denied. Use the briefing button or allow microphone access.');
-          }
+        atlasRecognition.onerror=event=>{atlasStatus(event.error==='not-allowed'?'Microphone permission denied. Allow microphone access or type your question.':`Listening issue: ${event.error}. Tap the microphone to try again.`);};
+        atlasRecognition.onend=()=>{
+          const b=document.getElementById('atlas-mic-btn');if(b)b.textContent='🎙 Talk to ATLAS';
+          const spoken=finalText.trim();
+          if(spoken){atlasTranscript('You: '+spoken);atlasHandleCommand(spoken);}
+          else if(!document.hidden) atlasStatus('No speech detected. Tap to try again, or type your question.');
         };
-        atlasRecognition.onend = () => {
-          if (atlasWakeActive && !document.hidden) {
-            window.setTimeout(() => { try { atlasRecognition?.start(); } catch (_) {} }, 700);
-          } else if (atlasWakeActive) atlasStatus('ATLAS listening paused while app is inactive.');
-        };
-        atlasWakeActive = true;
-        state.settings.atlasWakeEnabled = true;
-        saveState();
-        updateAtlasWakeButtons();
-        atlasStatus('MICROPHONE ACTIVE · Say “Hey Atlas”. Keep SYSTEM open.');
         atlasRecognition.start();
-      } catch (err) {
-        atlasWakeActive = false;
-        state.settings.atlasWakeEnabled = false;
-        saveState(); updateAtlasWakeButtons();
-        atlasStatus('Could not start listening. Use Hear briefing instead.');
-      }
+      } catch(err) { atlasStatus('Could not start microphone. Check permission, then try again.'); }
     }
-
-    function updateAtlasWakeButtons() {
-      const labels = ['atlas-wake-btn', 'atlas-settings-wake'];
-      labels.forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.textContent = atlasWakeActive ? 'LISTENING · STOP' : (id === 'atlas-wake-btn' ? '◎ Hey Atlas' : 'OFF');
-        el.classList.toggle('bg-okGreen', atlasWakeActive);
-        el.classList.toggle('text-void', atlasWakeActive);
-      });
+    function atlasSubmitTyped() {
+      const input=document.getElementById('atlas-text-command');
+      const value=input?.value?.trim(); if(!value)return;
+      input.value=''; atlasTranscript('You: '+value); atlasHandleCommand(value);
     }
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && atlasWakeActive) {
-        try { atlasRecognition?.stop(); } catch (_) {}
-      } else if (!document.hidden && atlasWakeActive && atlasRecognition) {
-        try { atlasRecognition.start(); } catch (_) {}
-      }
-    });
-    if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = () => atlasGetVoice();
+    function atlasToggleWakeWord() { atlasStartListening(); }
+    function updateAtlasWakeButtons() {}
+    if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged=()=>{ atlasGetVoice(); atlasPopulateVoices(); };
 
     function openCommanderModal(mode) {
       const b = getCommanderBriefing();
@@ -1573,150 +1539,39 @@
     function renderHome() {
       const lvl = getLevelProgress(state.hunter.totalXp);
       const rank = getRankStatus();
-      const briefing = getCommanderBriefing();
       const titleObj = ACHIEVEMENTS_DEF.find(a => a.id === state.hunter.equippedTitleId);
-      const activeQuests = state.quests.filter(q => q.status === 'active').slice(0, state.hunter.capacity === 'low' ? 2 : state.hunter.capacity === 'high' ? 5 : 3);
-      const bossPct = Math.round(((state.boss.maxHp - state.boss.hp) / state.boss.maxHp) * 100);
-
+      const attrs = ATTRIBUTE_META.map(a => ({ ...a, level: getAttrLevel(state.attributes[a.key]), xp: Number(state.attributes[a.key]) || 0 }));
+      const weakest = getWeakestAttribute();
+      const strongest = getStrongestAttribute();
       return `
         <div class="space-y-4 tab-enter">
-          <!-- Hunter Identity Card -->
           <section class="holo-panel rounded-2xl p-5 relative overflow-hidden">
-            <div class="flex flex-wrap items-start justify-between gap-4">
-              <div class="flex items-center gap-3.5">
-                <div class="w-16 h-16 rounded-2xl flex flex-col items-center justify-center border-2" style="border-color:${rank.currentRank.color}; background:rgba(5,8,17,0.85); box-shadow:0 0 20px ${rank.currentRank.color}44;">
-                  <span class="font-display text-2xl font-black leading-none" style="color:${rank.currentRank.color}">${rank.currentRank.code}</span>
-                  <span class="font-tech text-[9px] uppercase tracking-widest text-slate-400 mt-0.5">RANK</span>
-                </div>
-                <div>
-                  <div class="flex items-center gap-2">
-                    <input value="${escapeHtml(state.hunter.name)}" onchange="state.hunter.name = this.value.trim() || 'Hunter'; saveState(); showToast('Hunter name updated.', 'info');" class="bg-transparent font-display text-lg sm:text-xl font-black text-white focus:outline-none focus:border-b border-holo max-w-[180px] sm:max-w-xs" aria-label="Edit Hunter Name" />
-                  </div>
-                  <div class="flex flex-wrap items-center gap-2 mt-1">
-                    <span class="text-xs font-tech uppercase tracking-wider px-2 py-0.5 rounded-md bg-rankGold/15 text-rankGold border border-rankGold/35">${rank.currentRank.name}</span>
-                    ${titleObj && state.unlockedAchievements.includes(titleObj.id) ? `<span class="text-xs font-tech text-ice">« ${titleObj.title} »</span>` : ''}
-                  </div>
-                </div>
+            <div class="flex items-center gap-3.5">
+              <div class="w-16 h-16 rounded-2xl flex flex-col items-center justify-center border-2 shrink-0" style="border-color:${rank.currentRank.color};background:rgba(5,8,17,.85);box-shadow:0 0 20px ${rank.currentRank.color}44">
+                <span class="font-display text-2xl font-black leading-none" style="color:${rank.currentRank.color}">${rank.currentRank.code}</span>
+                <span class="font-tech text-[9px] uppercase tracking-widest text-slate-400 mt-0.5">RANK</span>
               </div>
-
-              <div class="flex gap-2">
-                <div class="px-3 py-2 rounded-xl bg-void/70 border border-holo/20 text-center">
-                  <div class="font-display text-base font-bold text-white">LV.${lvl.level}</div>
-                  <div class="font-tech text-[10px] uppercase tracking-wider text-slate-400">Level</div>
-                </div>
-                <div class="px-3 py-2 rounded-xl bg-void/70 border border-rankGold/25 text-center">
-                  <div class="font-display text-base font-bold text-rankGold">${state.hunter.streak}d</div>
-                  <div class="font-tech text-[10px] uppercase tracking-wider text-slate-400">Streak</div>
-                </div>
+              <div class="min-w-0 flex-1">
+                <input value="${escapeHtml(state.hunter.name)}" onchange="state.hunter.name=this.value.trim()||'Hunter';saveState();render();" class="w-full bg-transparent font-display text-xl font-black text-white focus:outline-none focus:border-b border-holo" aria-label="Hunter name" />
+                <div class="flex flex-wrap items-center gap-2 mt-1"><span class="text-xs font-tech uppercase tracking-wider px-2 py-0.5 rounded-md bg-rankGold/15 text-rankGold border border-rankGold/35">${rank.currentRank.name}</span>${titleObj && state.unlockedAchievements.includes(titleObj.id) ? `<span class="text-xs font-tech text-ice">« ${titleObj.title} »</span>` : ''}</div>
               </div>
             </div>
-
-            <!-- XP Progress Bar -->
-            <div class="mt-4">
-              <div class="flex justify-between text-xs font-tech uppercase tracking-wider mb-1.5">
-                <span class="text-holo">Total XP: ${state.hunter.totalXp.toLocaleString()}</span>
-                <span class="text-slate-400">${lvl.inLevel} / ${lvl.needed} XP to Lv.${lvl.level + 1}</span>
-              </div>
-              <div class="h-2.5 rounded-full bg-void border border-holo/25 overflow-hidden">
-                <div class="xp-bar-fill h-full rounded-full" style="width:${lvl.pct}%"></div>
-              </div>
+            <div class="grid grid-cols-3 gap-2 mt-5">
+              <div class="rounded-xl bg-void/70 border border-holo/20 p-3 text-center"><div class="font-display text-xl font-bold text-white">${lvl.level}</div><div class="font-tech text-[10px] uppercase tracking-wider text-slate-400">Level</div></div>
+              <div class="rounded-xl bg-void/70 border border-rankGold/25 p-3 text-center"><div class="font-display text-xl font-bold text-rankGold">${state.hunter.streak}</div><div class="font-tech text-[10px] uppercase tracking-wider text-slate-400">Day streak</div></div>
+              <div class="rounded-xl bg-void/70 border border-holo/20 p-3 text-center"><div class="font-display text-xl font-bold text-white">${state.hunter.totalXp.toLocaleString()}</div><div class="font-tech text-[10px] uppercase tracking-wider text-slate-400">Total XP</div></div>
             </div>
-
-            ${rank.restrictedRank ? `
-              <div class="mt-3 p-2.5 rounded-xl bg-alertRed/15 border border-alertRed/40 text-xs text-red-200 flex items-center gap-2">
-                <span class="font-bold text-alertRed">RANK LOCK:</span>
-                <span>You have XP for <strong>${rank.restrictedRank.code}-Rank</strong>, but <strong>${rank.weakest.label}</strong> is Lv.${rank.weakest.level} (requires Lv.${rank.restrictedRank.minAttrLevel}+).</span>
-              </div>
-            ` : ''}
+            <div class="mt-4"><div class="flex justify-between text-xs font-tech uppercase tracking-wider mb-1.5"><span class="text-holo">Level progress</span><span class="text-slate-400">${lvl.inLevel} / ${lvl.needed} XP · Lv.${lvl.level+1}</span></div><div class="h-2.5 rounded-full bg-void border border-holo/25 overflow-hidden"><div class="xp-bar-fill h-full rounded-full" style="width:${lvl.pct}%"></div></div></div>
+            ${rank.restrictedRank ? `<div class="mt-3 p-2.5 rounded-xl bg-alertRed/15 border border-alertRed/40 text-xs text-red-200"><strong>RANK LOCK:</strong> ${rank.weakest.label} is Level ${rank.weakest.level}; Level ${rank.restrictedRank.minAttrLevel} is required for ${rank.restrictedRank.code} Rank.</div>` : ''}
           </section>
-
-          <!-- Daily Capacity Selector -->
-          <section class="holo-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div class="font-tech text-xs uppercase tracking-widest text-holo">Daily Capacity</div>
-              <div class="text-xs text-slate-400">Adapts your recommended quest load</div>
-            </div>
-            <div class="flex bg-void/80 p-1 rounded-xl border border-holo/20 gap-1">
-              ${['low', 'normal', 'high'].map(cap => `
-                <button onclick="setCapacity('${cap}')" class="px-3.5 py-1.5 rounded-lg font-tech text-xs uppercase tracking-widest font-bold transition ${state.hunter.capacity === cap ? 'bg-holo text-void' : 'text-slate-400 hover:text-white'}">${cap}</button>
-              `).join('')}
-            </div>
-          </section>
-
-          <!-- Adaptive Daily Mission Generator -->
-          ${state.dailyQuestDate !== getNairobiDateString() ? `
-            <button onclick="generateDailyQuests()" class="w-full holo-panel rounded-2xl p-4 flex items-center justify-between text-left border border-holo/40 hover:bg-holo/10 transition">
-              <div><div class="font-display text-sm font-bold text-holo tracking-wider">DAILY MISSIONS READY</div><div class="text-xs text-slate-400">Generate a plan calibrated to your current attributes and capacity.</div></div>
-              <span class="font-tech text-xs text-holo">GENERATE →</span>
-            </button>
-          ` : ''}
-
-          <!-- Hidden Quest Mystery Alert -->
-          ${state.hiddenAvailable ? `
-            <button onclick="revealHiddenQuest()" class="w-full holo-panel-gold pulse-ring rounded-2xl p-4 flex items-center justify-between text-left hover:brightness-110 transition">
-              <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-rankGold/20 border border-rankGold/50 flex items-center justify-center text-rankGold font-display font-black">?</div>
-                <div>
-                  <div class="font-display text-sm font-bold text-rankGold tracking-wider">HIDDEN QUEST DETECTED</div>
-                  <div class="text-xs text-amber-200/80">Tap to reveal a surprise bonus XP mission</div>
-                </div>
-              </div>
-              <span class="font-tech text-xs uppercase tracking-widest text-rankGold">Reveal →</span>
-            </button>
-          ` : !state.quests.some(q => q.category === 'hidden' && q.status === 'active') ? `
-            <div class="rounded-xl border border-rankGold/20 bg-rankGold/5 p-3 text-xs text-amber-200/80">Hidden quest signal: ${Math.min(3, Number(state.hiddenQuestProgress) || 0)}/3 missions cleared.</div>
-          ` : ''}
-
-          <!-- AI Commander Briefing -->
           <section class="holo-panel rounded-2xl p-4 space-y-3">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-holo shadow-[0_0_10px_#00d4ff]"></span><div class="font-display text-sm font-bold text-white tracking-wider">ATLAS · COMMANDER</div></div>
-              <span class="px-2 py-0.5 rounded-full text-[9px] font-tech uppercase tracking-widest bg-holo/10 text-holo border border-holo/30">LOCAL INTELLIGENCE</span>
+            <div class="flex items-center justify-between"><h2 class="font-display text-sm font-bold text-white tracking-wider">CURRENT ATTRIBUTES</h2><button onclick="setTab('stats')" class="font-tech text-[11px] uppercase tracking-widest text-holo">Details →</button></div>
+            <div class="grid grid-cols-2 gap-2">
+              ${attrs.map(a => `<div class="rounded-xl bg-void/65 border border-holo/15 p-3"><div class="flex items-center justify-between gap-2"><span class="text-xs text-slate-300">${a.label}</span><strong class="font-display text-lg text-white">${a.level}</strong></div><div class="text-[9px] text-slate-500 uppercase tracking-wider">Level · ${a.xp.toLocaleString()} XP</div></div>`).join('')}
             </div>
-            <div class="space-y-1.5 text-sm">
-              <p class="text-ice font-medium">Objective: <span class="text-white">${briefing.objective}</span></p>
-              <p class="text-xs text-slate-300">${briefing.observation}</p>
-              <p class="text-xs text-amber-300/90">${briefing.warning}</p>
-              <p class="text-[11px] text-slate-400">${briefing.capacityNote}</p>
-            </div>
-            <div class="grid grid-cols-2 gap-2 pt-1">
-              <button onclick="atlasSpeakBriefing('morning')" class="py-2.5 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase tracking-wider hover:bg-rankGold/20 transition">▶ Hear briefing</button>
-              <button onclick="atlasToggleWakeWord()" id="atlas-wake-btn" class="py-2.5 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase tracking-wider hover:bg-holo/20 transition">◎ Hey Atlas</button>
-            </div>
-            <div id="atlas-voice-status" class="text-[10px] text-slate-500 text-center" aria-live="polite">ATLAS voice standing by · Tap to hear your briefing</div>
-            <div class="grid grid-cols-3 gap-2 pt-1">
-              <button onclick="openCommanderModal('assessment')" class="py-2 rounded-xl border border-holo/30 bg-holo/10 text-holo font-tech text-xs uppercase tracking-wider hover:bg-holo/20 transition">Assessment</button>
-              <button onclick="openCommanderModal('attributes')" class="py-2 rounded-xl border border-holo/30 bg-holo/10 text-holo font-tech text-xs uppercase tracking-wider hover:bg-holo/20 transition">Attributes</button>
-              <button onclick="openCommanderModal('recovery')" class="py-2 rounded-xl border border-alertRed/35 bg-alertRed/10 text-red-300 font-tech text-xs uppercase tracking-wider hover:bg-alertRed/20 transition">Recovery</button>
-            </div>
+            <div class="flex flex-wrap gap-2 text-[11px] text-slate-400"><span>Strongest: <strong class="text-ice">${strongest.label} Lv.${strongest.level}</strong></span><span class="text-slate-600">•</span><span>Needs work: <strong class="text-rankGold">${weakest.label} Lv.${weakest.level}</strong></span></div>
           </section>
-
-          <!-- Weekly Boss Summary Bar -->
-          <section onclick="setTab('boss')" class="holo-panel rounded-2xl p-4 cursor-pointer hover:border-holo/50 transition">
-            <div class="flex items-center justify-between mb-2">
-              <div>
-                <div class="font-tech text-[10px] uppercase tracking-widest text-alertRed">Sunday Boss Battle · ${state.boss.difficulty}</div>
-                <div class="font-display text-sm font-bold text-white">${escapeHtml(state.boss.name)}</div>
-              </div>
-              <span class="font-tech text-xs text-rankGold">+${state.boss.rewardXp} XP</span>
-            </div>
-            <div class="h-2 rounded-full bg-void overflow-hidden border border-alertRed/30">
-              <div class="h-full bg-gradient-to-r from-alertRed to-rankGold transition-all duration-500" style="width:${bossPct}%"></div>
-            </div>
-            <div class="flex justify-between text-[10px] text-slate-400 mt-1.5 font-tech uppercase">
-              <span>HP: ${state.boss.hp} / ${state.boss.maxHp}</span>
-              <span>${bossPct}% Defeated</span>
-            </div>
-          </section>
-
-          <!-- Active Quests Preview -->
-          <section class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h2 class="font-display text-sm font-bold text-white tracking-wider">PRIORITY MISSIONS</h2>
-              <button onclick="setTab('quests')" class="font-tech text-xs uppercase tracking-widest text-holo hover:underline">View All →</button>
-            </div>
-            ${activeQuests.length ? activeQuests.map(q => questCardHtml(q)).join('') : '<div class="holo-panel rounded-2xl p-6 text-center text-sm text-slate-400">All priority quests completed! Create a new mission in Quests.</div>'}
-          </section>
+          <p class="text-center text-[10px] text-slate-600 font-tech tracking-widest">LIVE HUNTER PROFILE · LOCAL SAVE</p>
         </div>
       `;
     }
@@ -1957,10 +1812,24 @@
 
           <!-- ATLAS Voice Commander -->
           <section class="holo-panel rounded-2xl p-4 space-y-3">
-            <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-xl bg-holo/10 border border-holo/40 flex items-center justify-center"> <svg viewBox="0 0 64 64" class="w-9 h-9" fill="none"><path d="M32 4 57 52H7L32 4Z" stroke="#00D4FF" stroke-width="3"/><path d="M18 35h28M23 42h18" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="33" r="6" stroke="#FBBF24" stroke-width="2"/></svg></div><div><h2 class="font-display text-sm font-bold text-white tracking-wider">ATLAS VOICE COMMANDER</h2><p class="text-[10px] text-slate-400">Low-pitch male-style voice · British English preferred · Device speech</p></div></div>
-            <div class="grid grid-cols-2 gap-2"><button onclick="atlasSpeakBriefing('morning')" class="py-2 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase">Hear briefing</button><button onclick="atlasSpeakBriefing('night')" class="py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase">Nightly review</button></div>
-            <div class="flex items-center justify-between gap-3"><div><div class="text-sm text-white">Wake-word activation</div><div class="text-[10px] text-slate-500">Say “Hey Atlas” while this app is open and listening is enabled.</div></div><button id="atlas-settings-wake" onclick="atlasToggleWakeWord()" class="px-3 py-1 rounded-lg font-tech text-xs uppercase font-bold bg-slate-700 text-slate-300">OFF</button></div>
-            <p class="text-[10px] leading-relaxed text-slate-500">Wake-word recognition depends on browser support and microphone permission. On iPhone, continuous listening may not be available or reliable; use the on-screen button if needed. ATLAS does not listen until you activate it, and cannot run in the background or while the app is closed.</p>
+            <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-xl bg-holo/10 border border-holo/40 flex items-center justify-center"><svg viewBox="0 0 64 64" class="w-9 h-9" fill="none"><path d="M32 4 57 52H7L32 4Z" stroke="#00D4FF" stroke-width="3"/><path d="M18 35h28M23 42h18" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="33" r="6" stroke="#FBBF24" stroke-width="2"/></svg></div><div><h2 class="font-display text-sm font-bold text-white tracking-wider">ATLAS · VOICE COMMANDER</h2><p class="text-[10px] text-slate-400">Free · On-device speech output · No API key</p></div></div>
+            <div class="grid grid-cols-2 gap-2"><button id="atlas-mic-btn" onclick="atlasStartListening()" class="py-3 rounded-xl border border-holo/50 bg-holo/15 text-ice font-display font-bold tracking-wider">🎙 Talk to ATLAS</button><button onclick="atlasStopSpeaking()" class="py-3 rounded-xl border border-alertRed/35 bg-alertRed/10 text-red-300 font-tech text-xs font-bold tracking-wider">■ STOP VOICE</button></div>
+            <label class="block text-[10px] text-slate-400">VOICE PREFERENCE<select id="atlas-voice-select" onchange="atlasSetVoice(this.value)" class="mt-1 w-full rounded-xl bg-void border border-holo/25 px-3 py-2 text-xs text-white"><option value="">Automatic · best available</option></select></label>
+            <div id="atlas-voice-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">Tap the microphone and speak naturally.</div>
+            <div id="atlas-transcript" class="rounded-xl bg-void/70 border border-holo/15 p-3 text-xs text-slate-300 min-h-10">Your recognised words will appear here.</div>
+            <div class="flex gap-2"><input id="atlas-text-command" type="text" placeholder="Or type a question for ATLAS…" onkeydown="if(event.key==='Enter')atlasSubmitTyped()" class="min-w-0 flex-1 rounded-xl bg-void border border-holo/25 px-3 py-2 text-sm text-white"/><button onclick="atlasSubmitTyped()" class="px-4 rounded-xl bg-holo text-void font-bold text-xs">SEND</button></div>
+            <div class="grid grid-cols-2 gap-2"><button onclick="atlasSpeakBriefing('morning')" class="py-2 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase">Daily briefing</button><button onclick="atlasSpeakBriefing('night')" class="py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase">Nightly review</button></div>
+            <div class="border-t border-white/10 pt-3"><h3 class="font-display text-xs font-bold text-white tracking-wider mb-2">WHAT YOU CAN ASK ATLAS</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
+                <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Progress</strong><p>“How am I doing?” · “Give me my briefing.” · “How much XP to the next level?”</p></div>
+                <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Rank & streak</strong><p>“What rank am I?” · “What is my level?” · “How long is my streak?”</p></div>
+                <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Attributes</strong><p>“Show my stats.” · “What is my weakest attribute?” · “What am I strongest in?”</p></div>
+                <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Quests</strong><p>“What tasks are left?” · “What have I missed?” · “How many quests are active?”</p></div>
+                <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Challenges</strong><p>“Tell me about the boss.” · “How much health does it have?”</p></div>
+                <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Daily review</strong><p>“Review my day.” · “What should I focus on today?” · “What can you do?”</p></div>
+              </div>
+              <p class="text-[10px] text-slate-500 mt-2">Say “help” for examples and “stop” to interrupt speech. Voice recognition depends on iPhone/browser support; text input is the reliable fallback. ATLAS is a local rule-based assistant, not a cloud AI, and cannot understand every open-ended question.</p>
+            </div>
           </section>
 
           <!-- Settings -->
@@ -1987,7 +1856,7 @@
             </div>
             <div class="flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-2">
               <span>Timezone: <strong class="text-white">Africa/Nairobi</strong></span>
-              <span>Build 2.0.0 · ATLAS · Local-first</span>
+              <span>Build 3.0.0 · ATLAS · Local-first</span>
             </div>
             <button onclick="showInstallHelp()" class="w-full py-2 rounded-xl border border-rankGold/35 bg-rankGold/10 text-rankGold font-tech text-xs uppercase tracking-wider">Install SYSTEM on this device</button>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
@@ -2042,6 +1911,7 @@
       else if (activeTab === 'stats') main.innerHTML = renderStats();
       else if (activeTab === 'boss') main.innerHTML = renderBoss();
       else main.innerHTML = renderSystem();
+      if (activeTab === 'system') atlasPopulateVoices();
     }
 
     function startClock() {
