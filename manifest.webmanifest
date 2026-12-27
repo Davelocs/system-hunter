@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "SYSTEM \u2014 ATLAS Hunter OS",
+  "name": "SYSTEM \u2014 ATLAS Personal OS",
   "short_name": "SYSTEM",
-  "description": "A local-first personal progression system with ATLAS voice assistance.",
+  "description": "A local-first personal progression system with hands-free ATLAS voice assistance.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

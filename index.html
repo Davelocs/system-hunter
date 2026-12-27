@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM — ATLAS Hunter OS</title>
+  <title>SYSTEM — ATLAS Personal OS</title>
   <meta name="theme-color" content="#050811" />
-  <meta name="description" content="SYSTEM — a personal hunter progression system for quests, attributes, consistency and weekly challenges." />
+  <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SYSTEM" />
@@ -182,7 +182,7 @@
       </div>
       <div>
         <div class="font-display text-xl font-black tracking-widest text-white text-glow">SYSTEM</div>
-        <div class="font-tech text-[11px] uppercase tracking-[0.2em] text-holo/80">Hunter OS v3.0 · ATLAS</div>
+        <div class="font-tech text-[11px] uppercase tracking-[0.2em] text-holo/80">PERSONAL OS v4.0 · ATLAS</div>
       </div>
     </div>
 
@@ -210,8 +210,8 @@
       </div>
 
       <div class="hidden lg:flex items-center gap-3">
-        <span class="font-tech text-xs uppercase tracking-[0.22em] text-holo/80">Personal Hunter Progression Interface</span>
-        <span class="px-2 py-0.5 rounded-full text-[10px] font-tech uppercase tracking-wider bg-holo/10 text-holo border border-holo/30">Personal Hunter OS</span>
+        <span class="font-tech text-xs uppercase tracking-[0.22em] text-holo/80">Personal Progression Interface</span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-tech uppercase tracking-wider bg-holo/10 text-holo border border-holo/30">Personal OS</span>
       </div>
 
       <div class="flex items-center gap-2">
@@ -250,7 +250,7 @@
        1. CONSTANTS & CONFIGURATION
        ===================================================================== */
     const STORAGE_KEY = 'SYSTEM_HUNTER_OS_V1';
-    const SYSTEM_VERSION = '3.0.0';
+    const SYSTEM_VERSION = '4.0.0';
     const SYSTEM_TIMEZONE = 'Africa/Nairobi';
 
     function getNairobiDateString(date = new Date()) {
@@ -415,7 +415,7 @@
       const today = getNairobiDateString();
       return {
         hunter: {
-          name: 'Hunter',
+          name: 'David',
           totalXp: 0,
           streak: 0,
           maxStreak: 0,
@@ -450,7 +450,7 @@
         },
         unlockedAchievements: [],
         notifications: [
-          { id: 'n1', type: 'system', title: 'SYSTEM Initialized', message: 'Welcome, Hunter. Your progression record is ready. Complete a quest to begin earning XP.', timestamp: now, read: false },
+          { id: 'n1', type: 'system', title: 'SYSTEM Initialized', message: 'Welcome, David. Your progression record is ready. Complete a quest to begin earning XP.', timestamp: now, read: false },
         ],
         settings: {
           soundEnabled: true,
@@ -466,7 +466,7 @@
         hiddenQuestLastDate: null,
         dailyQuestDate: null,
         dailyGenerationCount: 0,
-        meta: { schemaVersion: 4, appVersion: SYSTEM_VERSION, lastOpenedDate: today },
+        meta: { schemaVersion: 5, appVersion: SYSTEM_VERSION, lastOpenedDate: today },
       };
     }
 
@@ -494,11 +494,12 @@
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : defaults.notifications,
           unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : defaults.unlockedAchievements,
         };
+        if (!merged.hunter.name || /^hunter$/i.test(String(merged.hunter.name).trim())) merged.hunter.name = 'David';
         merged.hunter.totalXp = Math.max(0, Number(merged.hunter.totalXp) || 0);
         merged.hunter.streak = Math.max(0, Number(merged.hunter.streak) || 0);
         merged.hunter.maxStreak = Math.max(merged.hunter.streak, Number(merged.hunter.maxStreak) || 0);
         for (const attr of ATTRIBUTE_META) merged.attributes[attr.key] = Math.max(0, Number(merged.attributes[attr.key]) || 0);
-        merged.meta.schemaVersion = 4;
+        merged.meta.schemaVersion = 5;
         merged.meta.appVersion = SYSTEM_VERSION;
         merged.meta.lastOpenedDate = getNairobiDateString();
         return merged;
@@ -661,6 +662,39 @@
       ],
     };
 
+    // Rank-scaled task durations: workload rises gradually, with recovery/capacity safeguards.
+    const TASK_DURATION_LADDER = {
+      physical: { conditioning: [20,25,30,40,60,65,75,90], strength: [25,30,35,45,60,65,75,90], mobility: [15,20,20,25,30,35,40,45], combat: [20,25,30,40,60,65,75,90] },
+      cognitive: [20,25,30,35,45,50,55,60],
+      focus: [30,35,40,45,60,65,75,90]
+    };
+    function rankIndexForDuration() {
+      const code = getRankStatus()?.currentRank?.code || 'E';
+      return Math.max(0, ['E','D','C','B','A','S','SS','SSS'].indexOf(code));
+    }
+    function scaleTaskDuration(task, attribute, capacity) {
+      const title = String(task[0] || '').toLowerCase();
+      const description = String(task[1] || '');
+      const match = description.match(/\b(\d+)\s+minutes?\b|\b(\d+)-minute\b/i);
+      if (!match) return { ...task, durationMinutes: null };
+      const original = Number(match[1] || match[2]);
+      const rankIndex = rankIndexForDuration();
+      let ladder = null;
+      if (attribute === 'strength') {
+        const kind = /mobility|stretch|movement/i.test(title) ? 'mobility' : /condition/i.test(title) ? 'conditioning' : 'strength';
+        ladder = TASK_DURATION_LADDER.physical[kind];
+      } else if (attribute === 'combat') ladder = TASK_DURATION_LADDER.physical.combat;
+      else if (attribute === 'discipline') ladder = TASK_DURATION_LADDER.focus;
+      else if (attribute === 'intelligence' || attribute === 'development') ladder = TASK_DURATION_LADDER.cognitive;
+      if (!ladder) return { ...task, durationMinutes: original };
+      let minutes = ladder[rankIndex];
+      // The lower-capacity setting deliberately reduces duration; high capacity adds only a modest increment.
+      if (capacity === 'low') minutes = Math.max(10, Math.round(minutes * 0.8 / 5) * 5);
+      else if (capacity === 'high') minutes = Math.min(90, Math.round(minutes * 1.1 / 5) * 5);
+      const updated = description.replace(/\b\d+\s+minutes?\b|\b\d+-minute\b/i, (m) => m.includes('-') ? `${minutes}-minute` : `${minutes} minutes`);
+      return [task[0], updated, task[2], minutes];
+    }
+
     function generateDailyQuests(force = false) {
       const today = getNairobiDateString();
       if (!force && state.dailyQuestDate === today) {
@@ -687,6 +721,7 @@
         const offset = (seed + i + state.dailyGenerationCount) % pool.length;
         let task = pool[offset];
         if (recentAttrs.includes(attr) && pool.length > 1) task = pool[(offset + 1) % pool.length];
+        task = scaleTaskDuration(task, attr, state.hunter.capacity);
         const capacityScale = state.hunter.capacity === 'low' ? 0.9 : state.hunter.capacity === 'high' ? 1.1 : 1;
         const quest = {
           id: 'dq_' + today.replace(/-/g, '') + '_' + i + '_' + Date.now(),
@@ -776,7 +811,7 @@
       if (newLevel > prevLevel) {
         SoundEngine.levelUp();
         showToast(`LEVEL UP! Reached Level ${newLevel}`, 'gold');
-        addNotification('level', 'Level Advancement', `You advanced to Hunter Level ${newLevel}.`);
+        addNotification('level', 'Level Advancement', `You advanced to SYSTEM Level ${newLevel}.`);
       }
       if (newRank.code !== prevRank) {
         showToast(`RANK UP! ${newRank.code}-Rank — ${newRank.name}`, 'gold');
@@ -884,7 +919,7 @@
       const recoveryQuest = {
         id: 'em_' + Date.now(),
         title: 'Emergency Recovery Protocol',
-        description: 'Streak broken. Complete 20 minutes of focused discipline immediately to stabilize your Hunter status. All earned XP remains preserved.',
+        description: 'Streak broken. Complete 20 minutes of focused discipline immediately to stabilize your SYSTEM status. All earned XP remains preserved.',
         category: 'emergency',
         attribute: 'discipline',
         xp: 110,
@@ -965,6 +1000,7 @@
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
         unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
       };
+      if (!normalized.hunter.name || /^hunter$/i.test(String(normalized.hunter.name).trim())) normalized.hunter.name = 'David';
       normalized.hunter.totalXp = Math.max(0, Number(normalized.hunter.totalXp) || 0);
       normalized.hunter.streak = Math.max(0, Number(normalized.hunter.streak) || 0);
       normalized.hunter.maxStreak = Math.max(normalized.hunter.streak, Number(normalized.hunter.maxStreak) || 0);
@@ -972,7 +1008,7 @@
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(normalized.settings.morningReminder || '')) normalized.settings.morningReminder = '06:00';
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(normalized.settings.eveningReminder || '')) normalized.settings.eveningReminder = '21:00';
       if (!normalized.settings.reminderLastSent || typeof normalized.settings.reminderLastSent !== 'object' || Array.isArray(normalized.settings.reminderLastSent)) normalized.settings.reminderLastSent = {};
-      normalized.meta.schemaVersion = 4;
+      normalized.meta.schemaVersion = 5;
       normalized.meta.appVersion = SYSTEM_VERSION;
       normalized.meta.lastOpenedDate = getNairobiDateString();
       return normalized;
@@ -1148,8 +1184,9 @@
           <h3 class="font-display text-base font-bold text-white tracking-wider">NOTIFICATION CENTRE</h3>
           <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white">✕</button>
         </div>
+        <p class="text-[11px] text-slate-400 mb-3">Allow notifications here. Important: closed-app scheduled push delivery still needs a push provider connection; GitHub Pages cannot send the scheduled messages on its own.</p>
         <button onclick="requestBrowserNotif()" class="w-full mb-3 py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo text-xs font-tech uppercase tracking-wider hover:bg-holo/20 transition">
-          Request Browser Notification Permission
+          Enable iPhone Notifications
         </button>
         <div class="space-y-2 max-h-72 overflow-y-auto">${items || '<p class="text-xs text-slate-500 text-center py-6">No notifications yet.</p>'}</div>
       `);
@@ -1163,7 +1200,7 @@
       try {
         const res = await Notification.requestPermission();
         showToast(`Notification permission: ${res}`, res === 'granted' ? 'success' : 'info');
-        if (res === 'granted') deliverSystemNotification('SYSTEM notifications enabled', 'Your Hunter reminders are ready while SYSTEM is active.');
+        if (res === 'granted') deliverSystemNotification('SYSTEM notifications enabled', 'Your reminders are ready while SYSTEM is active.');
       } catch (_) { showToast('Could not request notification permission here.', 'danger'); }
     }
 
@@ -1183,7 +1220,7 @@
     function toggleReminders() {
       state.settings.remindersEnabled = !state.settings.remindersEnabled;
       saveState(); render();
-      showToast(state.settings.remindersEnabled ? 'Hunter reminders enabled.' : 'Hunter reminders paused.', 'info');
+      showToast(state.settings.remindersEnabled ? 'SYSTEM reminders enabled.' : 'SYSTEM reminders paused.', 'info');
     }
 
     function setReminderTime(key, value) {
@@ -1208,7 +1245,7 @@
       const current = `${parts.find(p => p.type === 'hour')?.value || '00'}:${parts.find(p => p.type === 'minute')?.value || '00'}`;
       const today = getNairobiDateString();
       const slots = [
-        { key: 'morningReminder', title: '06:00 HUNTER BRIEFING', body: 'Daily missions await. Review your objectives and choose your capacity.' },
+        { key: 'morningReminder', title: '06:00 DAVID BRIEFING', body: 'Daily missions await. Review your objectives and choose your capacity.' },
         { key: 'eveningReminder', title: '21:00 NIGHTLY REVIEW', body: 'Record today’s progress, close unfinished loops and prepare tomorrow.' },
       ];
       for (const slot of slots) {
@@ -1250,16 +1287,23 @@
     }
 
     /* =====================================================================
-       ATLAS VOICE COMMANDER — local, free, device-native speech
+       ATLAS VOICE COMMANDER — free browser speech APIs, foreground-only wake mode
        ===================================================================== */
     let atlasRecognition = null;
     let atlasWakeActive = false;
+    let atlasRecognitionStarting = false;
+    let atlasRecognitionRestartTimer = null;
     let atlasSpeechQueue = [];
     let atlasSpeechBusy = false;
+    let atlasMode = 'disabled';
+    let atlasLastFinalIndex = -1;
+    let atlasManualListen = false;
 
     function atlasStatus(message) {
       const el = document.getElementById('atlas-voice-status');
       if (el) el.textContent = message;
+      const stateEl = document.getElementById('atlas-mode-indicator');
+      if (stateEl) stateEl.textContent = atlasMode === 'wake' ? 'WAKE WORD STANDBY' : atlasMode === 'command' ? 'LISTENING FOR DAVID' : atlasMode === 'speaking' ? 'ATLAS SPEAKING' : atlasMode === 'prompt' ? 'ATLAS PROMPT' : atlasMode === 'disabled' ? 'HANDS-FREE OFF' : atlasMode.toUpperCase();
     }
     function atlasTranscript(message) {
       const el = document.getElementById('atlas-transcript');
@@ -1275,24 +1319,24 @@
       const preferred = /daniel|oliver|arthur|george|james|ryan|google uk english male|male/i;
       return british.find(v => preferred.test(v.name)) || british.find(v => /enhanced|premium/i.test(v.name)) || british[0] || english.find(v => preferred.test(v.name)) || english[0] || voices[0] || null;
     }
+    function atlasSetMode(mode, status) { atlasMode = mode; atlasStatus(status || ({wake:'Say “Hey Atlas”.',command:'I’m listening, David.',speaking:'ATLAS is speaking.',prompt:'How can I help you, David?',disabled:'Hands-free mode is off.'}[mode] || 'ATLAS ready.')); }
     function atlasSpeak(text, onEnd) {
-      if (!('speechSynthesis' in window)) { atlasStatus('Speech playback is not supported on this browser.'); return; }
+      if (!('speechSynthesis' in window)) { atlasStatus('Speech playback is not supported on this browser.'); if (onEnd) onEnd(); return; }
       window.speechSynthesis.cancel();
       atlasSpeechQueue = String(text || '').match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [String(text || '')];
       atlasSpeechQueue = atlasSpeechQueue.map(x => x.trim()).filter(Boolean);
       atlasSpeechBusy = true;
+      if (atlasWakeActive) atlasSetMode('speaking');
       const voice = atlasGetVoice();
       const speakNext = () => {
         const sentence = atlasSpeechQueue.shift();
-        if (!sentence) { atlasSpeechBusy = false; atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); return; }
+        if (!sentence) { atlasSpeechBusy = false; if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); return; }
         const u = new SpeechSynthesisUtterance(sentence);
         if (voice) u.voice = voice;
-        u.lang = voice?.lang || 'en-GB';
-        // Near-normal pace and pitch sound less synthetic than the previous low-pitch/slow settings.
-        u.rate = 0.96; u.pitch = 0.98; u.volume = 1;
+        u.lang = voice?.lang || 'en-GB'; u.rate = 0.96; u.pitch = 0.98; u.volume = 1;
         u.onstart = () => atlasStatus('ATLAS SPEAKING · ' + (voice ? voice.name : 'device voice'));
-        u.onend = () => { if (atlasSpeechQueue.length) speakNext(); else { atlasSpeechBusy = false; atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); } };
-        u.onerror = () => { atlasSpeechBusy = false; atlasSpeechQueue = []; atlasStatus('Voice playback interrupted.'); };
+        u.onend = () => { if (atlasSpeechQueue.length) speakNext(); else { atlasSpeechBusy = false; if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); } };
+        u.onerror = () => { atlasSpeechBusy = false; atlasSpeechQueue = []; if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('Voice playback interrupted.'); };
         window.speechSynthesis.speak(u);
       };
       speakNext();
@@ -1308,12 +1352,17 @@
       const weakest = getWeakestAttribute(), strongest = getStrongestAttribute();
       const completedDaily = state.quests.filter(q => q.dailyGenerated && q.deadline === today && q.status === 'completed').length;
       const dailyTotal = state.quests.filter(q => q.dailyGenerated && q.deadline === today).length;
-      if (mode === 'night') return `Good evening, ${state.hunter.name}. Here is your daily review. You completed ${completedToday.length} quests and earned ${completedToday.reduce((sum,h)=>sum+(Number(h.xp)||0),0)} XP today. ${dailyTotal ? `You cleared ${completedDaily} of ${dailyTotal} daily missions.` : 'No daily mission set was recorded.'} You have ${active.length} active tasks and ${missed.length} missed or expired tasks. ${weakest.label} is your lowest attribute at level ${weakest.level}; ${strongest.label} leads at level ${strongest.level}. You are Rank ${rank.currentRank.code}, ${rank.currentRank.name}. ${completedToday.length ? 'You moved forward today. Keep that momentum.' : 'Today was quiet. No drama. Pick one clear priority and make tomorrow count.'}`;
+      if (mode === 'night') return `Good evening, ${state.hunter.name}. Here is your daily review. You completed ${completedToday.length} quests and earned ${completedToday.reduce((sum,h)=>sum+(Number(h.xp)||0),0)} XP today. ${dailyTotal ? `You cleared ${completedDaily} of ${dailyTotal} daily missions.` : 'No daily mission set was recorded.'} You have ${active.length} active tasks and ${missed.length} missed or expired tasks. ${weakest.label} is your lowest attribute at level ${weakest.level}; ${strongest.label} leads at level ${strongest.level}. You are Rank ${rank.currentRank.code}, ${rank.currentRank.name}. ${completedToday.length ? 'You moved forward today. Keep that momentum.' : 'Today was quiet. Pick one clear priority and make tomorrow count.'}`;
       const due = active.filter(q => q.deadline === today || q.dailyGenerated).slice(0,3).map(q=>q.title);
       return `Good to have you back, ${state.hunter.name}. ATLAS is online. You are Rank ${rank.currentRank.code}, level ${getLevelProgress(state.hunter.totalXp).level}, with ${state.hunter.totalXp} total experience points and a ${state.hunter.streak} day streak. You have ${active.length} active quests and ${missed.length} missed or expired. ${dailyTotal ? `Today's missions: ${completedDaily} of ${dailyTotal} complete.` : 'Your daily missions have not been generated yet.'} Your strongest attribute is ${strongest.label}. The area needing the most attention is ${weakest.label}, level ${weakest.level}. ${due.length ? `Your immediate priorities are ${due.join(', ')}.` : 'Your immediate task list is clear.'} ${briefing.objective}. ${briefing.observation}`;
     }
     function atlasSpeakBriefing(mode='morning') { const t=atlasBuildBriefing(mode); atlasSpeak(t); return t; }
-    function atlasStopSpeaking() { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); atlasSpeechQueue=[]; atlasSpeechBusy=false; atlasStatus('ATLAS muted.'); }
+    function atlasStopSpeaking() {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      atlasSpeechQueue=[]; atlasSpeechBusy=false;
+      if (atlasWakeActive) { atlasSetMode('wake','Cancelled. Say “Hey Atlas” when you need me.'); atlasEnsureRecognition(); }
+      else atlasStatus('ATLAS muted.');
+    }
     function atlasPopulateVoices() {
       const select=document.getElementById('atlas-voice-select'); if(!select || !('speechSynthesis' in window)) return;
       const voices=window.speechSynthesis.getVoices().filter(v=>/^en(-|_)/i.test(v.lang));
@@ -1322,17 +1371,14 @@
       select.innerHTML='<option value="">Automatic · best available</option>'+voices.map(v=>`<option value="${String(v.voiceURI).replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" ${v.voiceURI===saved?'selected':''}>${v.name} · ${v.lang}${v.default?' · Default':''}</option>`).join('');
     }
     function atlasSetVoice(uri) { if(uri) localStorage.setItem('system_atlas_voice_uri',uri); else localStorage.removeItem('system_atlas_voice_uri'); atlasSpeak('Voice preference updated. This is the voice I will use when available.'); }
-
-    function atlasHelpText() {
-      return 'You can ask me about your status, rank, level, experience, streak, attributes, weakest area, strongest area, active quests, incomplete tasks, missed quests, daily missions, boss battle, or a nightly review. Try: How am I doing? What should I focus on? How many quests are left? Which attribute is weakest? How much XP until my next level? Give me my nightly review. You can also say stop talking.';
-    }
+    function atlasHelpText() { return 'You can ask about your status, rank, level, experience, streak, attributes, weakest area, strongest area, active quests, missed quests, daily missions, boss battle or nightly review. Try: How am I doing? What should I focus on? How many quests are left? Which attribute is weakest? Say cancel or stop to interrupt me.'; }
     function atlasHandleCommand(raw) {
       const command = String(raw || '').toLowerCase().replace(/[’']/g,'').replace(/\s+/g,' ').trim();
-      if (!command) { atlasSpeak('I did not catch that. Try again, or type your question.'); return; }
+      if (!command) { atlasSpeak('I did not catch that. Please say it again, David.'); return; }
       const active = state.quests.filter(q=>q.status==='active');
       const missed = state.quests.filter(q=>q.status==='missed'||q.status==='expired');
       const weak=getWeakestAttribute(), strong=getStrongestAttribute(), rank=getRankStatus(), level=getLevelProgress(state.hunter.totalXp);
-      if (/\b(stop|quiet|silence|cancel|shut up)\b/.test(command)) { window.speechSynthesis?.cancel(); atlasSpeechQueue=[]; atlasSpeechBusy=false; atlasStatus('ATLAS muted.'); return; }
+      if (/\b(stop|quiet|silence|cancel|shut up|stop atlas)\b/.test(command)) { atlasStopSpeaking(); return; }
       if (/\b(help|commands|what can you do|how do i talk)\b/.test(command)) { atlasSpeak(atlasHelpText()); return; }
       if (/\b(night|nightly|evening|daily review|how did i do today|review my day)\b/.test(command)) { atlasSpeakBriefing('night'); return; }
       if (/\b(briefing|good morning|start my day|daily plan|what should i do today|focus on today)\b/.test(command)) { atlasSpeakBriefing('morning'); return; }
@@ -1348,45 +1394,91 @@
       if (/\b(missed|expired|failed|overdue)\b/.test(command)) { atlasSpeak(missed.length ? `You have ${missed.length} missed or expired quests. ${missed.slice(0,4).map(q=>q.title).join(', ')}.` : 'No missed or expired quests are currently recorded.'); return; }
       if (/\b(boss|battle|sunday challenge)\b/.test(command)) { atlasSpeak(`Your current boss is ${state.boss.name}. It has ${state.boss.hp} of ${state.boss.maxHp} health remaining. Your reward is ${state.boss.rewardXp} XP. Open the Boss tab for the battle details.`); return; }
       if (/\b(quest|quests|task|tasks|remaining|incomplete|pending|left to do)\b/.test(command)) { atlasSpeak(active.length ? `You have ${active.length} active quests. ${active.slice(0,6).map(q=>`${q.title}, worth ${q.xp} XP`).join('; ')}.` : 'You have no active quests. Your task list is clear.'); return; }
-      if (/\b(hello|hi atlas|hey atlas|are you there|who are you)\b/.test(command)) { atlasSpeak(`I'm ATLAS, your SYSTEM commander. I track your progress, help you understand your stats and keep your priorities clear. What do you need, Hunter?`); return; }
+      if (/\b(hello|hi atlas|hey atlas|are you there|who are you)\b/.test(command)) { atlasSpeak(`I'm ATLAS, your SYSTEM commander. I track your progress, help you understand your stats and keep your priorities clear. What do you need, David?`); return; }
       if (/\b(progress|status|how am i doing|how am i|overview|report)\b/.test(command)) { atlasSpeakBriefing('morning'); return; }
-      atlasSpeak(`I heard: ${raw}. I can answer questions about your SYSTEM progress, quests, rank, experience, attributes, streak and boss battle. Say help to hear examples, or type a more specific question.`);
+      atlasSpeak(`I heard: ${raw}. I can answer questions about your SYSTEM progress, quests, rank, experience, attributes, streak and boss battle. Say help for examples, David.`);
     }
-
+    function atlasIsWakePhrase(text) { return /\b(hey\s+)?atlas\b/i.test(String(text || '')); }
+    function atlasStartRecognitionInstance() {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition || !atlasWakeActive || document.hidden || atlasRecognitionStarting) return;
+      try {
+        if (atlasRecognition) { atlasRecognition.onend = null; try { atlasRecognition.abort(); } catch(_){} }
+        const rec = new Recognition(); atlasRecognition = rec; atlasRecognitionStarting = true; atlasLastFinalIndex = -1;
+        rec.lang = 'en-GB'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 2;
+        rec.onstart = () => { atlasRecognitionStarting = false; if (atlasWakeActive && atlasMode === 'wake') atlasStatus('HANDS-FREE ACTIVE · Say “Hey Atlas”.'); };
+        rec.onresult = event => {
+          let latestFinal = '', latestInterim = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const item = event.results[i]; const spoken = item[0]?.transcript || '';
+            if (item.isFinal && i > atlasLastFinalIndex) { latestFinal += ' ' + spoken; atlasLastFinalIndex = i; }
+            else if (!item.isFinal) latestInterim += ' ' + spoken;
+          }
+          const phrase = (latestFinal || latestInterim).trim();
+          if (!phrase) return;
+          if ((atlasMode === 'speaking' || atlasSpeechBusy) && /\b(cancel|stop|quiet|silence|stop atlas)\b/i.test(phrase)) { atlasStopSpeaking(); return; }
+          if (atlasMode === 'wake' && atlasIsWakePhrase(phrase)) {
+            atlasSetMode('prompt', 'Wake phrase detected.'); atlasTranscript('ATLAS: How can I help you, David?');
+            atlasSpeak('How can I help you, David?', () => { atlasSetMode('command', 'Listening for your command, David.'); });
+            return;
+          }
+          if (atlasMode === 'command' && latestFinal.trim()) {
+            const commandText = latestFinal.trim(); atlasTranscript('David: ' + commandText); atlasSetMode('speaking', 'Processing your request.'); atlasHandleCommand(commandText);
+          }
+        };
+        rec.onerror = event => {
+          atlasRecognitionStarting = false;
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') { atlasWakeActive = false; state.settings.atlasWakeEnabled = false; saveState(); atlasSetMode('disabled', 'Microphone permission denied. Enable it in iPhone settings, then try again.'); updateAtlasWakeButtons(); }
+          else if (event.error !== 'no-speech' && event.error !== 'aborted') atlasStatus('Voice recognition issue: ' + event.error + '. Trying to reconnect…');
+        };
+        rec.onend = () => {
+          atlasRecognitionStarting = false;
+          if (atlasWakeActive && !document.hidden) {
+            clearTimeout(atlasRecognitionRestartTimer);
+            atlasRecognitionRestartTimer = setTimeout(() => atlasStartRecognitionInstance(), 700);
+          }
+        };
+        rec.start();
+      } catch (err) { atlasRecognitionStarting = false; atlasStatus('Could not start microphone. Check permission and keep SYSTEM open.'); }
+    }
+    function atlasEnsureRecognition() {
+      if (!atlasWakeActive || document.hidden || atlasRecognitionStarting) return;
+      if (atlasRecognitionRestartTimer) clearTimeout(atlasRecognitionRestartTimer);
+      atlasRecognitionRestartTimer = setTimeout(() => atlasStartRecognitionInstance(), 250);
+    }
+    async function atlasToggleWakeWord() {
+      if (atlasWakeActive) {
+        atlasWakeActive = false; state.settings.atlasWakeEnabled = false; saveState(); clearTimeout(atlasRecognitionRestartTimer);
+        if (atlasRecognition) { atlasRecognition.onend = null; try { atlasRecognition.stop(); } catch(_){} atlasRecognition = null; }
+        atlasStopSpeaking(); atlasSetMode('disabled', 'Hands-free mode is off.'); updateAtlasWakeButtons(); return;
+      }
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) { atlasStatus('This browser does not support speech recognition. Use the text box or Talk button.'); showToast('Speech recognition is unavailable in this browser.', 'info'); return; }
+      atlasWakeActive = true; state.settings.atlasWakeEnabled = true; saveState(); atlasSetMode('wake', 'Requesting microphone access. Keep SYSTEM open and active.'); updateAtlasWakeButtons(); atlasStartRecognitionInstance();
+    }
     function atlasStartListening() {
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!Recognition) { atlasStatus('Voice recognition is not available in this browser. Type your question below instead.'); showToast('Speech recognition is not supported here. Use the text box.', 'info'); return; }
+      atlasManualListen = true;
       try {
-        if (atlasRecognition) { try { atlasRecognition.abort(); } catch(_){} }
-        atlasRecognition = new Recognition();
-        atlasRecognition.lang = 'en-GB'; atlasRecognition.continuous = false; atlasRecognition.interimResults = true; atlasRecognition.maxAlternatives = 4;
-        let finalText='';
-        atlasRecognition.onstart=()=>{atlasStatus('LISTENING · Speak naturally.');atlasTranscript('Listening…');const b=document.getElementById('atlas-mic-btn');if(b)b.textContent='Listening…';};
-        atlasRecognition.onresult=event=>{
-          let interim='';
-          for(let i=event.resultIndex;i<event.results.length;i++){
-            const t=event.results[i][0].transcript;
-            if(event.results[i].isFinal) finalText += ' '+t; else interim += t;
-          }
-          atlasTranscript((finalText+' '+interim).trim() || 'Listening…');
-        };
-        atlasRecognition.onerror=event=>{atlasStatus(event.error==='not-allowed'?'Microphone permission denied. Allow microphone access or type your question.':`Listening issue: ${event.error}. Tap the microphone to try again.`);};
-        atlasRecognition.onend=()=>{
-          const b=document.getElementById('atlas-mic-btn');if(b)b.textContent='🎙 Talk to ATLAS';
-          const spoken=finalText.trim();
-          if(spoken){atlasTranscript('You: '+spoken);atlasHandleCommand(spoken);}
-          else if(!document.hidden) atlasStatus('No speech detected. Tap to try again, or type your question.');
-        };
-        atlasRecognition.start();
-      } catch(err) { atlasStatus('Could not start microphone. Check permission, then try again.'); }
+        const rec = new Recognition(); rec.lang='en-GB'; rec.continuous=false; rec.interimResults=true; rec.maxAlternatives=3;
+        let finalText=''; rec.onstart=()=>{atlasStatus('LISTENING · Speak naturally.');atlasTranscript('Listening…');};
+        rec.onresult=event=>{let interim='';for(let i=event.resultIndex;i<event.results.length;i++){const t=event.results[i][0].transcript;if(event.results[i].isFinal)finalText+=' '+t;else interim+=' '+t;}atlasTranscript((finalText+' '+interim).trim());};
+        rec.onerror=event=>atlasStatus('Listening issue: '+event.error+'.');
+        rec.onend=()=>{atlasManualListen=false;const spoken=finalText.trim();if(spoken){atlasTranscript('David: '+spoken);atlasHandleCommand(spoken);}else if(!document.hidden)atlasStatus(atlasWakeActive?'Say “Hey Atlas”.':'No speech detected. Try again or type your question.');};
+        rec.start();
+      } catch(err) { atlasManualListen=false; atlasStatus('Could not start microphone. Check permission, then try again.'); }
     }
-    function atlasSubmitTyped() {
-      const input=document.getElementById('atlas-text-command');
-      const value=input?.value?.trim(); if(!value)return;
-      input.value=''; atlasTranscript('You: '+value); atlasHandleCommand(value);
+    function atlasSubmitTyped() { const input=document.getElementById('atlas-text-command'); const value=input?.value?.trim(); if(!value)return; input.value=''; atlasTranscript('David: '+value); atlasHandleCommand(value); }
+    function updateAtlasWakeButtons() {
+      const b=document.getElementById('atlas-wake-toggle'); if(b) { b.textContent=atlasWakeActive?'DISABLE HANDS-FREE':'ENABLE HANDS-FREE'; b.className='w-full py-3 rounded-xl border '+(atlasWakeActive?'border-okGreen/50 bg-okGreen/10 text-okGreen':'border-holo/50 bg-holo/15 text-ice')+' font-tech text-xs font-bold tracking-wider'; }
+      const mic=document.getElementById('atlas-mic-btn'); if(mic) mic.textContent=atlasWakeActive?'🎙 Hands-free active':'🎙 Talk to ATLAS';
+      const indicator=document.getElementById('atlas-mode-indicator'); if(indicator) indicator.textContent=atlasWakeActive?'WAKE WORD STANDBY':'HANDS-FREE OFF';
     }
-    function atlasToggleWakeWord() { atlasStartListening(); }
-    function updateAtlasWakeButtons() {}
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { if (atlasRecognition) { try { atlasRecognition.stop(); } catch(_){} } atlasStatus('SYSTEM is in the background. iOS may suspend microphone listening.'); }
+      else if (atlasWakeActive) { atlasSetMode('wake','SYSTEM active again. Say “Hey Atlas”.'); atlasEnsureRecognition(); }
+    });
     if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged=()=>{ atlasGetVoice(); atlasPopulateVoices(); };
 
     function openCommanderModal(mode) {
@@ -1552,7 +1644,7 @@
                 <span class="font-tech text-[9px] uppercase tracking-widest text-slate-400 mt-0.5">RANK</span>
               </div>
               <div class="min-w-0 flex-1">
-                <input value="${escapeHtml(state.hunter.name)}" onchange="state.hunter.name=this.value.trim()||'Hunter';saveState();render();" class="w-full bg-transparent font-display text-xl font-black text-white focus:outline-none focus:border-b border-holo" aria-label="Hunter name" />
+                <input value="${escapeHtml(state.hunter.name)}" onchange="state.hunter.name=this.value.trim()||'David';saveState();render();" class="w-full bg-transparent font-display text-xl font-black text-white focus:outline-none focus:border-b border-holo" aria-label="Your name" />
                 <div class="flex flex-wrap items-center gap-2 mt-1"><span class="text-xs font-tech uppercase tracking-wider px-2 py-0.5 rounded-md bg-rankGold/15 text-rankGold border border-rankGold/35">${rank.currentRank.name}</span>${titleObj && state.unlockedAchievements.includes(titleObj.id) ? `<span class="text-xs font-tech text-ice">« ${titleObj.title} »</span>` : ''}</div>
               </div>
             </div>
@@ -1813,9 +1905,11 @@
           <!-- ATLAS Voice Commander -->
           <section class="holo-panel rounded-2xl p-4 space-y-3">
             <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-xl bg-holo/10 border border-holo/40 flex items-center justify-center"><svg viewBox="0 0 64 64" class="w-9 h-9" fill="none"><path d="M32 4 57 52H7L32 4Z" stroke="#00D4FF" stroke-width="3"/><path d="M18 35h28M23 42h18" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="33" r="6" stroke="#FBBF24" stroke-width="2"/></svg></div><div><h2 class="font-display text-sm font-bold text-white tracking-wider">ATLAS · VOICE COMMANDER</h2><p class="text-[10px] text-slate-400">Free · On-device speech output · No API key</p></div></div>
-            <div class="grid grid-cols-2 gap-2"><button id="atlas-mic-btn" onclick="atlasStartListening()" class="py-3 rounded-xl border border-holo/50 bg-holo/15 text-ice font-display font-bold tracking-wider">🎙 Talk to ATLAS</button><button onclick="atlasStopSpeaking()" class="py-3 rounded-xl border border-alertRed/35 bg-alertRed/10 text-red-300 font-tech text-xs font-bold tracking-wider">■ STOP VOICE</button></div>
+            <button id="atlas-wake-toggle" onclick="atlasToggleWakeWord()" class="w-full py-3 rounded-xl border border-holo/50 bg-holo/15 text-ice font-tech text-xs font-bold tracking-wider">ENABLE HANDS-FREE</button>
+            <div class="grid grid-cols-2 gap-2"><button id="atlas-mic-btn" onclick="atlasStartListening()" class="py-3 rounded-xl border border-holo/35 bg-holo/5 text-ice font-display font-bold tracking-wider">🎙 Talk to ATLAS</button><button onclick="atlasStopSpeaking()" class="py-3 rounded-xl border border-alertRed/35 bg-alertRed/10 text-red-300 font-tech text-xs font-bold tracking-wider">■ CANCEL / STOP</button></div>
             <label class="block text-[10px] text-slate-400">VOICE PREFERENCE<select id="atlas-voice-select" onchange="atlasSetVoice(this.value)" class="mt-1 w-full rounded-xl bg-void border border-holo/25 px-3 py-2 text-xs text-white"><option value="">Automatic · best available</option></select></label>
-            <div id="atlas-voice-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">Tap the microphone and speak naturally.</div>
+            <div id="atlas-mode-indicator" class="text-[10px] text-holo text-center font-tech tracking-widest">HANDS-FREE OFF</div>
+            <div id="atlas-voice-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">Enable hands-free once, then say “Hey Atlas”.</div>
             <div id="atlas-transcript" class="rounded-xl bg-void/70 border border-holo/15 p-3 text-xs text-slate-300 min-h-10">Your recognised words will appear here.</div>
             <div class="flex gap-2"><input id="atlas-text-command" type="text" placeholder="Or type a question for ATLAS…" onkeydown="if(event.key==='Enter')atlasSubmitTyped()" class="min-w-0 flex-1 rounded-xl bg-void border border-holo/25 px-3 py-2 text-sm text-white"/><button onclick="atlasSubmitTyped()" class="px-4 rounded-xl bg-holo text-void font-bold text-xs">SEND</button></div>
             <div class="grid grid-cols-2 gap-2"><button onclick="atlasSpeakBriefing('morning')" class="py-2 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase">Daily briefing</button><button onclick="atlasSpeakBriefing('night')" class="py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase">Nightly review</button></div>
@@ -1828,13 +1922,13 @@
                 <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Challenges</strong><p>“Tell me about the boss.” · “How much health does it have?”</p></div>
                 <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Daily review</strong><p>“Review my day.” · “What should I focus on today?” · “What can you do?”</p></div>
               </div>
-              <p class="text-[10px] text-slate-500 mt-2">Say “help” for examples and “stop” to interrupt speech. Voice recognition depends on iPhone/browser support; text input is the reliable fallback. ATLAS is a local rule-based assistant, not a cloud AI, and cannot understand every open-ended question.</p>
+              <p class="text-[10px] text-slate-500 mt-2">Enable hands-free once, then say “Hey Atlas”. Say “Cancel” or “Stop” to interrupt. Hands-free listening requires SYSTEM to remain open, active and microphone-enabled; iOS may suspend it in the background or when locked. Browser speech recognition may use an online recognition service. ATLAS is a free local rule-based assistant, not a cloud AI.</p>
             </div>
           </section>
 
           <!-- Settings -->
           <section class="holo-panel rounded-2xl p-4 space-y-3">
-            <h2 class="font-display text-sm font-bold text-white tracking-wider">SETTINGS & DATA</h2>
+            <h2 class="font-display text-sm font-bold text-white tracking-wider">SETTINGS & DATA</h2><p class="text-[11px] text-slate-400">Task duration scales with rank and daily capacity. Conditioning builds gradually toward 60 minutes at A Rank, with longer targets reserved for higher ranks. Recovery always takes priority.</p>
             <div class="flex items-center justify-between text-sm">
               <span>UI Sound Effects (Web Audio)</span>
               <button onclick="toggleSound(); render();" class="px-3 py-1 rounded-lg font-tech text-xs uppercase font-bold ${state.settings.soundEnabled ? 'bg-okGreen text-void' : 'bg-slate-700 text-slate-300'}">${state.settings.soundEnabled ? 'ON' : 'OFF'}</button>
