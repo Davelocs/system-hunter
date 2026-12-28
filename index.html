@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v6.3 — ATLAS Neural Voice</title>
+  <title>SYSTEM v6.4 — ATLAS Neural Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1346,14 +1346,14 @@
       if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('ATLAS standing by.');
       if (typeof onEnd === 'function') onEnd();
     }
-    function atlasPrepareNeuralVoice() {
+    async function atlasPrepareNeuralVoice() {
       // iOS requires audio context creation/resume inside a direct tap gesture.
       try {
         const Ctx = window.AudioContext || window.webkitAudioContext;
         if (Ctx && !atlasNeuralAudioContext) atlasNeuralAudioContext = new Ctx();
-        if (atlasNeuralAudioContext?.state === 'suspended') atlasNeuralAudioContext.resume().catch(() => {});
+        if (atlasNeuralAudioContext?.state !== 'running') await atlasNeuralAudioContext.resume();
       } catch (_) {}
-      atlasLoadNeuralVoice().then(() => atlasSpeak('ATLAS neural voice online.')).catch(() => {});
+      atlasLoadNeuralVoice().then(() => atlasSpeak('ATLAS neural voice online. This is a sound test.')).catch(err => { atlasStatus('VOICE SETUP ERROR: ' + (err?.message || 'unknown error')); });
     }
     async function atlasNeuralCacheExists() {
       if (!('caches' in window)) return false;
@@ -1371,7 +1371,7 @@
       if (atlasKokoro) return atlasKokoro;
       if (atlasKokoroLoadPromise) return atlasKokoroLoadPromise;
       const status = document.getElementById('atlas-neural-status');
-      if (restoreOnly && !(await atlasNeuralCacheExists())) {
+      if (restoreOnly && localStorage.getItem('system_atlas_neural_prepared') !== '1') {
         if (status) status.textContent = 'Not prepared yet · tap DOWNLOAD / PREPARE once.';
         return null;
       }
@@ -1410,26 +1410,61 @@
     }
     async function atlasPlayNeuralSentence(sentence, runId) {
       const tts = atlasKokoro;
-      if (!tts) throw new Error('Neural voice is not prepared.');
+      if (!tts) throw new Error('Neural model is not loaded.');
       if (runId !== atlasSpeechRunId) return;
+      atlasStatus('GENERATING ATLAS SPEECH…');
       const generated = await tts.generate(sentence, { voice: atlasNeuralVoice, speed: 1.0 });
       if (runId !== atlasSpeechRunId) return;
-      const samples = generated.audio;
-      const sampleRate = generated.sampling_rate || 24000;
+
+      // Transformers.js RawAudio versions expose either .audio or .data.
+      const rawSamples = generated?.audio ?? generated?.data;
+      const samples = rawSamples instanceof Float32Array ? rawSamples : (rawSamples ? Float32Array.from(rawSamples) : null);
+      const sampleRate = generated?.sampling_rate || generated?.sample_rate || generated?.samplingRate || 24000;
+      if (!samples || !samples.length) throw new Error('Speech was generated, but the audio samples were empty.');
+
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) throw new Error('Audio playback is not supported.');
-      if (!atlasNeuralAudioContext) atlasNeuralAudioContext = new Ctx();
-      if (atlasNeuralAudioContext.state === 'suspended') await atlasNeuralAudioContext.resume();
-      const buffer = atlasNeuralAudioContext.createBuffer(1, samples.length, sampleRate);
-      buffer.copyToChannel(samples, 0);
-      const source = atlasNeuralAudioContext.createBufferSource();
-      source.buffer = buffer; source.connect(atlasNeuralAudioContext.destination);
-      atlasNeuralAudio = source;
-      await new Promise((resolve, reject) => {
-        source.onended = resolve;
-        try { source.start(0); } catch (e) { reject(e); }
-      });
-      if (atlasNeuralAudio === source) atlasNeuralAudio = null;
+      if (Ctx) {
+        try {
+          if (!atlasNeuralAudioContext) atlasNeuralAudioContext = new Ctx();
+          if (atlasNeuralAudioContext.state !== 'running') await atlasNeuralAudioContext.resume();
+          if (atlasNeuralAudioContext.state !== 'running') throw new Error('iPhone audio is still suspended. Tap TEST ATLAS VOICE once.');
+          const buffer = atlasNeuralAudioContext.createBuffer(1, samples.length, sampleRate);
+          buffer.copyToChannel(samples, 0);
+          const source = atlasNeuralAudioContext.createBufferSource();
+          source.buffer = buffer;
+          source.connect(atlasNeuralAudioContext.destination);
+          atlasNeuralAudio = source;
+          await new Promise((resolve, reject) => {
+            source.onended = resolve;
+            try { source.start(0); } catch (e) { reject(e); }
+          });
+          if (atlasNeuralAudio === source) atlasNeuralAudio = null;
+          return;
+        } catch (audioContextError) {
+          if (runId !== atlasSpeechRunId) return;
+          // Continue to the WAV/HTMLAudio fallback below.
+          console.warn('ATLAS WebAudio playback failed; trying WAV fallback.', audioContextError);
+        }
+      }
+
+      if (typeof generated.toBlob === 'function') {
+        const blob = generated.toBlob();
+        const url = URL.createObjectURL(blob);
+        const player = new Audio(url);
+        player.volume = 1;
+        atlasNeuralAudio = { stop: () => { player.pause(); player.currentTime = 0; URL.revokeObjectURL(url); } };
+        try {
+          await player.play();
+          await new Promise(resolve => { player.onended = resolve; player.onerror = resolve; });
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          throw new Error('iPhone blocked audio playback. Tap TEST ATLAS VOICE once to enable sound, then retry. ' + (e?.message || ''));
+        }
+        URL.revokeObjectURL(url);
+        atlasNeuralAudio = null;
+        return;
+      }
+      throw new Error('This browser cannot play the generated audio.');
     }
     async function atlasSpeak(text, onEnd) {
       const runId = ++atlasSpeechRunId;
@@ -1451,7 +1486,9 @@
         } catch (err) {
           if (runId !== atlasSpeechRunId) return;
           atlasSpeechBusy = false;
-          atlasStatus('Neural voice is not ready. Open SYSTEM → ATLAS voice and prepare Michael.');
+          atlasStatus('ATLAS AUDIO ERROR: ' + (err?.message || 'unknown playback error'));
+          const neuralStatus = document.getElementById('atlas-neural-status');
+          if (neuralStatus) neuralStatus.textContent = 'Playback failed: ' + (err?.message || 'unknown error');
           if (typeof onEnd === 'function') onEnd();
         }
       };
@@ -2104,6 +2141,7 @@
               <div class="flex items-center justify-between gap-2"><span class="text-[10px] text-holo font-tech tracking-widest">ATLAS NEURAL VOICE · OFFLINE AFTER SETUP</span><span class="text-[9px] text-rankGold">KOKORO 82M</span></div>
               <label class="block text-[10px] text-slate-400">NEURAL VOICE PROFILE<select id="atlas-neural-voice-select" onchange="atlasSelectNeuralVoice(this.value)" class="mt-1 w-full rounded-xl bg-void border border-holo/25 px-3 py-2 text-xs text-white"><option value="am_michael" ${atlasNeuralVoice==='am_michael'?'selected':''}>Michael · American male</option><option value="am_adam" ${atlasNeuralVoice==='am_adam'?'selected':''}>Adam · American male</option><option value="am_fenrir" ${atlasNeuralVoice==='am_fenrir'?'selected':''}>Fenrir · American male</option><option value="bm_george" ${atlasNeuralVoice==='bm_george'?'selected':''}>George · British male</option><option value="bm_lewis" ${atlasNeuralVoice==='bm_lewis'?'selected':''}>Lewis · British male</option></select></label>
               <button onclick="atlasPrepareNeuralVoice()" class="w-full py-3 rounded-xl border border-holo/50 bg-holo/10 text-holo font-tech text-xs font-bold tracking-wider">⬇ DOWNLOAD / PREPARE NEURAL VOICE</button>
+              <button onclick="atlasPrepareNeuralVoice()" class="w-full py-3 rounded-xl border border-rankGold/50 bg-rankGold/10 text-rankGold font-tech text-xs font-bold tracking-wider">▶ TEST ATLAS VOICE / ENABLE SOUND</button>
               <div id="atlas-neural-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">${localStorage.getItem('system_atlas_neural_prepared')==='1' ? 'Saved voice detected · restoring from device cache…' : 'Not prepared yet · download once, then SYSTEM will reuse the saved model.'}</div>
               <p class="text-[9px] text-slate-500">Michael is the default ATLAS voice. The model is cached by the browser and restored when SYSTEM reopens. First setup needs internet; iOS can still clear website storage, so permanent retention cannot be guaranteed.</p>
             </div>
