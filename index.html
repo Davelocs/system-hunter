@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v7.1 — FAST ACK · ATLAS Neural Voice</title>
+  <title>SYSTEM v7.2 — GEMINI INTELLIGENCE · ATLAS Neural Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1334,6 +1334,9 @@
     let atlasAckWarmup = null;
     let atlasUseAckForNextSpeech = false;
     let atlasNeuralVoice = localStorage.getItem('system_atlas_neural_voice') || 'am_michael';
+    let atlasGeminiEndpoint = localStorage.getItem('system_atlas_gemini_endpoint') || 'https://system-atlas.davembugua52.workers.dev';
+    let atlasGeminiHistory = [];
+    try { atlasGeminiHistory = JSON.parse(localStorage.getItem('system_atlas_gemini_history') || '[]').slice(-8); } catch (_) { atlasGeminiHistory = []; }
     const ATLAS_KOKORO_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 
     function atlasStatus(message) {
@@ -1604,8 +1607,84 @@
       if (/\b(quest|quests|task|tasks|remaining|incomplete|pending|left to do)\b/.test(command)) { atlasSpeak(active.length ? `You have ${active.length} active quests. ${active.slice(0,6).map(q=>`${q.title}, worth ${q.xp} XP`).join('; ')}.` : 'You have no active quests. Your task list is clear.'); return; }
       if (/\b(hello|hi atlas|hey atlas|are you there|who are you)\b/.test(command)) { atlasSpeak(`I am ATLAS, your SYSTEM commander. I track your progress, help you understand your stats and keep your priorities clear. What is your mission?`); return; }
       if (/\b(progress|status|how am i doing|how am i|overview|report)\b/.test(command)) { atlasSpeakBriefing('morning'); return; }
-      atlasSpeak(`I caught that as ${raw}. I can help with your progress, quests, rank, experience, attributes, streak and boss battle. Give me a clearer order. I am your commander, not a mind reader.`);
+      atlasAskGemini(raw);
     }
+    function atlasSaveGeminiEndpoint() {
+      const input = document.getElementById('atlas-gemini-endpoint');
+      const value = String(input?.value || '').trim().replace(/\/$/, '');
+      if (value && !/^https:\/\//i.test(value)) {
+        atlasStatus('Connection URL must start with https://');
+        return;
+      }
+      atlasGeminiEndpoint = value;
+      if (value) localStorage.setItem('system_atlas_gemini_endpoint', value);
+      else localStorage.removeItem('system_atlas_gemini_endpoint');
+      const status = document.getElementById('atlas-gemini-status');
+      if (status) status.textContent = value ? 'ENDPOINT SAVED · GEMINI READY TO TEST' : 'GEMINI NOT CONNECTED';
+      atlasStatus(value ? 'Gemini endpoint saved.' : 'Gemini endpoint cleared.');
+    }
+    function atlasGeminiContext() {
+      const rank = getRankStatus();
+      const level = getLevelProgress(state.hunter.totalXp);
+      const active = state.quests.filter(q => q.status === 'active');
+      const missed = state.quests.filter(q => q.status === 'missed' || q.status === 'expired');
+      const attrs = ATTRIBUTE_META.map(a => ({ name:a.label, level:getAttrLevel(state.attributes[a.key]), xp:state.attributes[a.key] }));
+      return {
+        localDate: getNairobiDateString(),
+        rank: `${rank.currentRank.code} ${rank.currentRank.name}`,
+        level: level.level,
+        totalXP: state.hunter.totalXp,
+        streakDays: state.hunter.streak,
+        dailyCapacity: state.hunter.capacity || 'normal',
+        attributes: attrs,
+        activeQuests: active.slice(0,12).map(q => ({title:q.title, attribute:q.attribute, xp:q.xp, deadline:q.deadline})),
+        activeQuestCount: active.length,
+        missedQuestCount: missed.length,
+        missedQuests: missed.slice(0,8).map(q => q.title),
+        boss: state.boss ? {name:state.boss.name, hp:state.boss.hp, maxHp:state.boss.maxHp, rewardXP:state.boss.rewardXp} : null
+      };
+    }
+    async function atlasAskGemini(raw) {
+      if (!atlasGeminiEndpoint) {
+        atlasSpeak('Gemini is not connected yet. Add your secure Worker URL in the ATLAS settings panel.');
+        return;
+      }
+      const runId = ++atlasSpeechRunId;
+      atlasSpeechBusy = true;
+      atlasSetMode('speaking', 'ATLAS ACKNOWLEDGED · THINKING…');
+      // Play the cached neural acknowledgement immediately; no cloud request is needed for this phrase.
+      try {
+        if (atlasAckBlob && atlasTTSWorkerReady) await atlasPlayNeuralSentence('On it.', runId, atlasAckBlob);
+        else if ('speechSynthesis' in window) {
+          await new Promise(resolve => {
+            const u = new SpeechSynthesisUtterance('On it.');
+            u.rate = 0.98; u.pitch = 0.94; u.onend = resolve; u.onerror = resolve;
+            window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+            setTimeout(resolve, 1800);
+          });
+        }
+      } catch (_) {}
+      if (runId !== atlasSpeechRunId) return;
+      atlasStatus('ATLAS THINKING · GEMINI');
+      try {
+        const response = await fetch(atlasGeminiEndpoint, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({message:String(raw || '').slice(0,2000), context:atlasGeminiContext(), history:atlasGeminiHistory.slice(-8)})
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || `Gemini connection failed (${response.status}).`);
+        const answer = String(payload.reply || '').trim();
+        if (!answer) throw new Error('Gemini returned an empty response.');
+        atlasGeminiHistory.push({role:'user', text:String(raw).slice(0,1200)});
+        atlasGeminiHistory.push({role:'model', text:answer.slice(0,2400)});
+        atlasGeminiHistory = atlasGeminiHistory.slice(-8);
+        try { localStorage.setItem('system_atlas_gemini_history', JSON.stringify(atlasGeminiHistory)); } catch (_) {}
+        if (runId === atlasSpeechRunId) atlasSpeak(answer);
+      } catch (error) {
+        if (runId === atlasSpeechRunId) atlasSpeak(`Gemini connection error. ${error?.message || 'Please check your connection and endpoint.'}`);
+      }
+    }
+    function atlasTestGemini() { atlasAskGemini('Introduce yourself briefly and confirm that the SYSTEM connection is working.'); }
     function atlasIsWakePhrase(text) { return /\b(hey\s+)?atlas\b/i.test(String(text || '')); }
     function atlasStartRecognitionInstance() {
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2188,7 +2267,7 @@
 
           <!-- ATLAS Voice Commander -->
           <section class="holo-panel rounded-2xl p-4 space-y-3">
-            <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-xl bg-holo/10 border border-holo/40 flex items-center justify-center"><svg viewBox="0 0 64 64" class="w-9 h-9" fill="none"><path d="M32 4 57 52H7L32 4Z" stroke="#00D4FF" stroke-width="3"/><path d="M18 35h28M23 42h18" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="33" r="6" stroke="#FBBF24" stroke-width="2"/></svg></div><div><h2 class="font-display text-sm font-bold text-white tracking-wider">ATLAS · VOICE COMMANDER</h2><p class="text-[10px] text-slate-400">Free · Local neural speech · No API key</p></div></div>
+            <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-xl bg-holo/10 border border-holo/40 flex items-center justify-center"><svg viewBox="0 0 64 64" class="w-9 h-9" fill="none"><path d="M32 4 57 52H7L32 4Z" stroke="#00D4FF" stroke-width="3"/><path d="M18 35h28M23 42h18" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="33" r="6" stroke="#FBBF24" stroke-width="2"/></svg></div><div><h2 class="font-display text-sm font-bold text-white tracking-wider">ATLAS · VOICE COMMANDER</h2><p class="text-[10px] text-slate-400">Gemini intelligence · Kokoro neural voice · Free-tier connection</p></div></div>
             <div class="rounded-xl border border-okGreen/30 bg-okGreen/5 px-3 py-2 text-center text-[10px] text-okGreen font-tech tracking-wider">AUTO-LISTENING · ALWAYS ENABLED</div>
             <div class="grid grid-cols-1 gap-2"><button onclick="atlasStopSpeaking()" class="py-3 rounded-xl border border-alertRed/35 bg-alertRed/10 text-red-300 font-tech text-xs font-bold tracking-wider">■ CANCEL / STOP</button></div>
             <div class="rounded-xl border border-holo/25 bg-void/60 p-3 space-y-2">
@@ -2198,6 +2277,14 @@
               <button onclick="atlasPrepareNeuralVoice()" class="w-full py-3 rounded-xl border border-rankGold/50 bg-rankGold/10 text-rankGold font-tech text-xs font-bold tracking-wider">▶ TEST ATLAS VOICE / ENABLE SOUND</button>
               <div id="atlas-neural-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">${localStorage.getItem('system_atlas_neural_prepared')==='1' ? 'Saved voice detected · restoring from device cache…' : 'Not prepared yet · download once, then SYSTEM will reuse the saved model.'}</div>
               <p class="text-[9px] text-slate-500">Michael is the default ATLAS voice. The model is cached by the browser and restored when SYSTEM reopens. First setup needs internet; iOS can still clear website storage, so permanent retention cannot be guaranteed.</p>
+            </div>
+            <div class="rounded-xl border border-rankGold/25 bg-rankGold/5 p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2"><span class="text-[10px] text-rankGold font-tech tracking-widest">GEMINI AI BRAIN · OPTIONAL CONNECTION</span><span class="text-[9px] text-slate-400">FREE TIER</span></div>
+              <label class="block text-[10px] text-slate-400">SECURE WORKER URL<input id="atlas-gemini-endpoint" type="url" value="${atlasGeminiEndpoint.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" placeholder="https://your-atlas-ai.yourname.workers.dev" class="mt-1 w-full rounded-xl bg-void border border-holo/25 px-3 py-2 text-xs text-white" /></label>
+              <button onclick="atlasSaveGeminiEndpoint()" class="w-full py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs font-bold tracking-wider">SAVE GEMINI CONNECTION</button>
+              <button onclick="atlasTestGemini()" class="w-full py-2 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs font-bold tracking-wider">TEST AI COMMANDER</button>
+              <div id="atlas-gemini-status" class="text-[9px] text-center text-slate-400">${atlasGeminiEndpoint ? 'WORKER URL SAVED · READY' : 'NOT CONNECTED · DEPLOY THE INCLUDED CLOUDFLARE WORKER FIRST'}</div>
+              <p class="text-[9px] text-slate-500">The Gemini key stays on the Worker, never in this app or GitHub. Local SYSTEM commands still work without Gemini. AI answers use your current SYSTEM stats and recent conversation context.</p>
             </div>
             <div id="atlas-mode-indicator" class="text-[10px] text-holo text-center font-tech tracking-widest">WAITING FOR HEY ATLAS</div>
             <div id="atlas-voice-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">Say “Hey Atlas”. ATLAS replies “Hey.” and waits for your mission.</div>
@@ -2213,7 +2300,7 @@
                 <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Challenges</strong><p>“Tell me about the boss.” · “How much health does it have?”</p></div>
                 <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Daily review</strong><p>“Review my day.” · “What should I focus on today?” · “What can you do?”</p></div>
               </div>
-              <p class="text-[10px] text-slate-500 mt-2">Say “Hey Atlas”. ATLAS replies “Hey.” and waits for your mission. Say “Cancel” or “Stop” to interrupt. Hands-free listening requires SYSTEM to remain open, active and microphone-enabled; iOS may suspend it in the background or when locked. If iOS blocks microphone access, SYSTEM pauses automatic retries to avoid repeated permission requests. Allow microphone access for SYSTEM in iPhone Settings, return to the app and tap once to reconnect. Browser speech recognition may use an online recognition service. ATLAS is a free local rule-based assistant, not a cloud AI.</p>
+              <p class="text-[10px] text-slate-500 mt-2">Say “Hey Atlas”. ATLAS replies “Hey.” and waits for your mission. Say “Cancel” or “Stop” to interrupt. Hands-free listening requires SYSTEM to remain open, active and microphone-enabled; iOS may suspend it in the background or when locked. If iOS blocks microphone access, SYSTEM pauses automatic retries to avoid repeated permission requests. Allow microphone access for SYSTEM in iPhone Settings, return to the app and tap once to reconnect. Browser speech recognition may use an online recognition service. Gemini AI answers general missions and questions; local SYSTEM commands remain available when Gemini is offline.</p>
             </div>
           </section>
 
@@ -2241,7 +2328,7 @@
             </div>
             <div class="flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-2">
               <span>Timezone: <strong class="text-white">Africa/Nairobi</strong></span>
-              <span>Build 5.0.0 · ATLAS · Local-first</span>
+              <span>Build 7.2.0 · ATLAS · Gemini Intelligence</span>
             </div>
             <button onclick="showInstallHelp()" class="w-full py-2 rounded-xl border border-rankGold/35 bg-rankGold/10 text-rankGold font-tech text-xs uppercase tracking-wider">Install SYSTEM on this device</button>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">

@@ -1,0 +1,29 @@
+SYSTEM v7.2 — GEMINI INTELLIGENCE + KOKORO VOICE
+
+WHAT CHANGED
+- Preserves v7.1 local SYSTEM functions and Kokoro neural voice.
+- Adds Gemini as the conversational brain for requests not handled by local SYSTEM commands.
+- ATLAS plays a short acknowledgement, then asks Gemini and speaks the answer using Kokoro.
+- Shares a compact snapshot of current rank, XP, streak, attributes, quests and boss state.
+- Keeps the last four exchanges locally for conversational continuity.
+- Gemini API key is stored as a Cloudflare Worker Secret, never in index.html or GitHub.
+
+IMPORTANT
+This package has the user-provided Cloudflare Worker URL prefilled in ATLAS. The Gemini key remains stored only as a Cloudflare Worker secret. Gemini's free tier has model-specific quotas and can change. No billing account is required for free-tier use, but Google may reject requests when quota is exhausted.
+
+SETUP — NO API KEY SHOULD BE PUT IN THE APP
+1. The Worker URL is prefilled: https://system-atlas.davembugua52.workers.dev
+2. The Gemini API key must remain saved as the GEMINI_API_KEY secret in that Cloudflare Worker.
+3. Deploy these app files to your GitHub Pages repository.
+4. Open SYSTEM → ATLAS Voice Commander → Gemini AI Brain. The Worker URL should already be filled in. Press SAVE GEMINI CONNECTION.
+5. Press TEST AI COMMANDER.
+
+FREE LIMITS / SECURITY
+- Google Gemini free-tier limits vary by model, account, region and current capacity. Check AI Studio usage/limits; quota exhaustion can cause 429 or temporary availability errors.
+- Cloudflare Workers Free currently includes up to 100,000 requests/day, subject to plan limits. Each ATLAS request uses one Worker request.
+- The Worker checks the exact Origin and has a lightweight per-isolate rate guard. Origin checks are not user authentication; do not publish the Worker URL as a public service.
+- Never paste your Gemini key into chat, the PWA, GitHub, or screenshots. If exposed, rotate it in AI Studio.
+- Gemini is a cloud service, so messages and the included SYSTEM snapshot are sent to Google. Do not use it for highly sensitive personal information.
+
+TESTING NOTE
+The archive was syntax-checked locally after editing. Real Gemini responses require the setup above and were not tested because no API key or deployed Worker was available.
