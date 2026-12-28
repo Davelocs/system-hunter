@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v6.0 — ATLAS Personal OS</title>
+  <title>SYSTEM v6.2 — ATLAS Neural Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1316,6 +1316,18 @@
     let atlasMode = 'disabled';
     let atlasLastFinalIndex = -1;
     let atlasManualListen = false;
+    // Prevent repeated start() loops after iOS/Safari blocks microphone access.
+    // A deliberate user interaction can request one fresh attempt.
+    let atlasRecognitionPermissionBlocked = false;
+    // Kokoro neural speech runs locally in Safari after its model is cached.
+    let atlasKokoro = null;
+    let atlasKokoroLoading = false;
+    let atlasKokoroLoadPromise = null;
+    let atlasNeuralAudio = null;
+    let atlasNeuralAudioContext = null;
+    let atlasSpeechRunId = 0;
+    let atlasNeuralVoice = localStorage.getItem('system_atlas_neural_voice') || 'am_michael';
+    const ATLAS_KOKORO_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 
     function atlasStatus(message) {
       const el = document.getElementById('atlas-voice-status');
@@ -1338,26 +1350,136 @@
       return british.find(v => preferred.test(v.name)) || british.find(v => /enhanced|premium/i.test(v.name)) || british[0] || english.find(v => preferred.test(v.name)) || english[0] || voices[0] || null;
     }
     function atlasSetMode(mode, status) { atlasMode = mode; atlasStatus(status || ({wake:'Say “Hey Atlas”.',command:'Listening for your mission.',speaking:'ATLAS is speaking.',prompt:'Listening for your mission.',disabled:'Hands-free mode is off.'}[mode] || 'ATLAS ready.')); }
-    function atlasSpeak(text, onEnd) {
-      if (!('speechSynthesis' in window)) { atlasStatus('Speech playback is not supported on this browser.'); if (onEnd) onEnd(); return; }
+    function atlasSpeakWithDeviceVoice(text, onEnd, runId) {
+      if (!('speechSynthesis' in window)) { atlasStatus('Speech playback is unavailable. Prepare the neural voice first.'); if (onEnd) onEnd(); return; }
       window.speechSynthesis.cancel();
+      const queue = String(text || '').match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [String(text || '')];
+      const voice = atlasGetVoice();
+      const next = () => {
+        if (runId !== atlasSpeechRunId) return;
+        const sentence = queue.shift();
+        if (!sentence) { atlasSpeechBusy = false; atlasSpeechFinished(onEnd, runId); return; }
+        const u = new SpeechSynthesisUtterance(sentence.trim());
+        if (voice) u.voice = voice;
+        u.lang = voice?.lang || 'en-GB'; u.rate = 0.96; u.pitch = 0.98; u.volume = 1;
+        u.onstart = () => atlasStatus('ATLAS SPEAKING · DEVICE VOICE');
+        u.onend = next;
+        u.onerror = () => { if (runId !== atlasSpeechRunId) return; atlasSpeechBusy = false; atlasStatus('Voice playback interrupted.'); };
+        window.speechSynthesis.speak(u);
+      };
+      next();
+    }
+    function atlasSpeechFinished(onEnd, runId) {
+      if (runId !== atlasSpeechRunId) return;
+      atlasSpeechBusy = false;
+      if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('ATLAS standing by.');
+      if (typeof onEnd === 'function') onEnd();
+    }
+    function atlasPrepareNeuralVoice() {
+      // Create/resume audio output synchronously in the tap gesture for iOS Safari.
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx && !atlasNeuralAudioContext) atlasNeuralAudioContext = new Ctx();
+        if (atlasNeuralAudioContext?.state === 'suspended') atlasNeuralAudioContext.resume().catch(() => {});
+      } catch (_) {}
+      atlasLoadNeuralVoice().then(() => atlasSpeak('Neural voice online.')).catch(() => {});
+    }
+    async function atlasLoadNeuralVoice() {
+      if (atlasKokoro) return atlasKokoro;
+      if (atlasKokoroLoadPromise) return atlasKokoroLoadPromise;
+      atlasKokoroLoading = true;
+      const status = document.getElementById('atlas-neural-status');
+      if (status) status.textContent = 'Preparing neural voice… first download may be large.';
+      atlasStatus('Preparing ATLAS neural voice. Keep SYSTEM open.');
+      atlasKokoroLoadPromise = (async () => {
+        try {
+          // Browser ESM build; model weights are downloaded from Hugging Face and cached by Transformers.js.
+          const mod = await import('https://esm.sh/kokoro-js@1.2.1?bundle');
+          const KokoroTTS = mod.KokoroTTS || mod.default?.KokoroTTS;
+          if (!KokoroTTS) throw new Error('Kokoro runtime did not load.');
+          atlasKokoro = await KokoroTTS.from_pretrained(ATLAS_KOKORO_MODEL, {
+            dtype: 'q8', device: 'wasm'
+          });
+          try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch (_) {}
+          if (status) status.textContent = 'NEURAL VOICE READY · ' + atlasNeuralVoice.toUpperCase() + ' · CACHED ON THIS DEVICE';
+          atlasStatus('ATLAS neural voice is ready.');
+          return atlasKokoro;
+        } catch (err) {
+          atlasKokoro = null;
+          if (status) status.textContent = 'Could not prepare neural voice: ' + (err?.message || 'unknown error') + '. Check connection and try again.';
+          atlasStatus('Neural voice setup failed. Device voice remains available.');
+          throw err;
+        } finally { atlasKokoroLoading = false; atlasKokoroLoadPromise = null; }
+      })();
+      return atlasKokoroLoadPromise;
+    }
+    async function atlasPlayNeuralSentence(sentence, runId) {
+      const tts = await atlasLoadNeuralVoice();
+      if (runId !== atlasSpeechRunId) return;
+      const generated = await tts.generate(sentence, { voice: atlasNeuralVoice, speed: 1.0 });
+      if (runId !== atlasSpeechRunId) return;
+      const samples = generated.audio;
+      const sampleRate = generated.sampling_rate || 24000;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) throw new Error('Audio playback is not supported.');
+      if (!atlasNeuralAudioContext) atlasNeuralAudioContext = new Ctx();
+      if (atlasNeuralAudioContext.state === 'suspended') await atlasNeuralAudioContext.resume();
+      const buffer = atlasNeuralAudioContext.createBuffer(1, samples.length, sampleRate);
+      buffer.copyToChannel(samples, 0);
+      const source = atlasNeuralAudioContext.createBufferSource();
+      source.buffer = buffer; source.connect(atlasNeuralAudioContext.destination);
+      atlasNeuralAudio = source;
+      await new Promise((resolve, reject) => {
+        source.onended = resolve;
+        try { source.start(0); } catch (e) { reject(e); }
+      });
+      if (atlasNeuralAudio === source) atlasNeuralAudio = null;
+    }
+    async function atlasSpeak(text, onEnd) {
+      const runId = ++atlasSpeechRunId;
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      if (atlasNeuralAudio) { try { atlasNeuralAudio.stop(); } catch (_) {} atlasNeuralAudio = null; }
       atlasSpeechQueue = String(text || '').match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [String(text || '')];
       atlasSpeechQueue = atlasSpeechQueue.map(x => x.trim()).filter(Boolean);
       atlasSpeechBusy = true;
       if (atlasWakeActive) atlasSetMode('speaking');
-      const voice = atlasGetVoice();
-      const speakNext = () => {
+      const next = async () => {
+        if (runId !== atlasSpeechRunId) return;
         const sentence = atlasSpeechQueue.shift();
-        if (!sentence) { atlasSpeechBusy = false; if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); return; }
-        const u = new SpeechSynthesisUtterance(sentence);
-        if (voice) u.voice = voice;
-        u.lang = voice?.lang || 'en-GB'; u.rate = 0.96; u.pitch = 0.98; u.volume = 1;
-        u.onstart = () => atlasStatus('ATLAS SPEAKING · ' + (voice ? voice.name : 'device voice'));
-        u.onend = () => { if (atlasSpeechQueue.length) speakNext(); else { atlasSpeechBusy = false; if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('ATLAS standing by.'); if (typeof onEnd === 'function') onEnd(); } };
-        u.onerror = () => { atlasSpeechBusy = false; atlasSpeechQueue = []; if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); } else atlasStatus('Voice playback interrupted.'); };
-        window.speechSynthesis.speak(u);
+        if (!sentence) { atlasSpeechFinished(onEnd, runId); return; }
+        try {
+          if (!atlasKokoro) throw new Error('Neural voice has not been prepared yet.');
+          atlasStatus('ATLAS SPEAKING · NEURAL VOICE');
+          await atlasPlayNeuralSentence(sentence, runId);
+          await new Promise(resolve => setTimeout(resolve, 100));
+          next();
+        } catch (err) {
+          if (runId !== atlasSpeechRunId) return;
+          // A first-use or failed neural load falls back cleanly to the device voice.
+          atlasSpeechQueue = [sentence, ...atlasSpeechQueue];
+          const remaining = atlasSpeechQueue.join(' ');
+          atlasSpeechQueue = [];
+          atlasStatus('Using device voice · neural voice not ready.');
+          atlasSpeakWithDeviceVoice(remaining, onEnd, runId);
+        }
       };
-      speakNext();
+      next();
+    }
+    function atlasSelectNeuralVoice(value) {
+      if (!['am_adam','am_michael','am_fenrir','bm_george','bm_lewis'].includes(value)) return;
+      atlasNeuralVoice = value;
+      localStorage.setItem('system_atlas_neural_voice', value);
+      const status = document.getElementById('atlas-neural-status');
+      if (status) status.textContent = (atlasKokoro ? 'NEURAL VOICE READY' : 'Voice selected · prepare model') + ' · ' + value.toUpperCase();
+      if (atlasKokoro) atlasSpeak('Voice profile updated.');
+    }
+    function atlasStopSpeaking() {
+      atlasSpeechRunId++;
+      atlasSpeechBusy = false; atlasSpeechQueue = [];
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      if (atlasNeuralAudio) { try { atlasNeuralAudio.stop(); } catch (_) {} atlasNeuralAudio = null; }
+      atlasStatus('ATLAS speech stopped.');
+      if (atlasWakeActive) { atlasSetMode('wake'); atlasEnsureRecognition(); }
     }
     function atlasBuildBriefing(mode = 'morning') {
       const today = getNairobiDateString();
@@ -1375,12 +1497,6 @@
       return `ATLAS is online. You are Rank ${rank.currentRank.code}, level ${getLevelProgress(state.hunter.totalXp).level}, with ${state.hunter.totalXp} total experience points and a ${state.hunter.streak} day streak. You have ${active.length} active quests and ${missed.length} missed or expired. ${dailyTotal ? `Today's missions: ${completedDaily} of ${dailyTotal} complete.` : 'Your daily missions have not been generated yet.'} Your strongest attribute is ${strongest.label}. The area needing the most attention is ${weakest.label}, level ${weakest.level}. ${due.length ? `Your immediate priorities are ${due.join(', ')}.` : 'Your immediate task list is clear.'} ${briefing.objective}. ${briefing.observation}`;
     }
     function atlasSpeakBriefing(mode='morning') { const t=atlasBuildBriefing(mode); atlasSpeak(t); return t; }
-    function atlasStopSpeaking() {
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      atlasSpeechQueue=[]; atlasSpeechBusy=false;
-      if (atlasWakeActive) { atlasSetMode('wake','Cancelled. Listening for Hey Atlas.'); atlasEnsureRecognition(); }
-      else atlasStatus('ATLAS muted.');
-    }
     function atlasPopulateVoices() {
       const select=document.getElementById('atlas-voice-select'); if(!select || !('speechSynthesis' in window)) return;
       const voices=window.speechSynthesis.getVoices().filter(v=>/^en(-|_)/i.test(v.lang));
@@ -1419,7 +1535,7 @@
     function atlasIsWakePhrase(text) { return /\b(hey\s+)?atlas\b/i.test(String(text || '')); }
     function atlasStartRecognitionInstance() {
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!Recognition || !atlasWakeActive || document.hidden || atlasRecognitionStarting) return;
+      if (!Recognition || !atlasWakeActive || document.hidden || atlasRecognitionStarting || atlasRecognitionPermissionBlocked) return;
       try {
         if (atlasRecognition) { atlasRecognition.onend = null; try { atlasRecognition.abort(); } catch(_){} }
         const rec = new Recognition(); atlasRecognition = rec; atlasRecognitionStarting = true; atlasLastFinalIndex = -1;
@@ -1446,21 +1562,39 @@
         };
         rec.onerror = event => {
           atlasRecognitionStarting = false;
-          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') { atlasWakeActive = true; state.settings.atlasWakeEnabled = true; state.settings.atlasAutoStart = true; saveState(); atlasSetMode('wake', 'Microphone permission is needed. Allow microphone access for SYSTEM, then return here.'); updateAtlasWakeButtons(); }
-          else if (event.error !== 'no-speech' && event.error !== 'aborted') atlasStatus('Voice recognition issue: ' + event.error + '. Trying to reconnect…');
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            atlasRecognitionPermissionBlocked = true;
+            atlasWakeActive = true;
+            state.settings.atlasWakeEnabled = true;
+            state.settings.atlasAutoStart = true;
+            saveState();
+            atlasSetMode('wake', 'Microphone access is blocked. Allow it for SYSTEM in iPhone Settings, then tap the screen once to reconnect.');
+            updateAtlasWakeButtons();
+          } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+            atlasStatus('Voice recognition issue: ' + event.error + '. Will retry when available.');
+          }
         };
         rec.onend = () => {
           atlasRecognitionStarting = false;
-          if (atlasWakeActive && !document.hidden) {
+          if (atlasWakeActive && !document.hidden && !atlasRecognitionPermissionBlocked) {
             clearTimeout(atlasRecognitionRestartTimer);
-            atlasRecognitionRestartTimer = setTimeout(() => atlasStartRecognitionInstance(), 700);
+            atlasRecognitionRestartTimer = setTimeout(() => atlasStartRecognitionInstance(), 1200);
           }
         };
         rec.start();
-      } catch (err) { atlasRecognitionStarting = false; atlasStatus('Could not start microphone. Check permission and keep SYSTEM open.'); }
+      } catch (err) {
+        atlasRecognitionStarting = false;
+        const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        if (denied) {
+          atlasRecognitionPermissionBlocked = true;
+          atlasSetMode('wake', 'iOS blocked microphone access. Check SYSTEM microphone permission, then tap the screen once to retry.');
+        } else {
+          atlasStatus('Could not start microphone. Keep SYSTEM open and try again.');
+        }
+      }
     }
     function atlasEnsureRecognition() {
-      if (!atlasWakeActive || document.hidden || atlasRecognitionStarting) return;
+      if (!atlasWakeActive || document.hidden || atlasRecognitionStarting || atlasRecognitionPermissionBlocked) return;
       if (atlasRecognitionRestartTimer) clearTimeout(atlasRecognitionRestartTimer);
       atlasRecognitionRestartTimer = setTimeout(() => atlasStartRecognitionInstance(), 250);
     }
@@ -1497,7 +1631,13 @@
     });
     window.addEventListener('pageshow', () => { if (!document.hidden) { atlasWakeActive=true; atlasEnsureRecognition(); } });
     window.addEventListener('focus', () => { if (!document.hidden) { atlasWakeActive=true; atlasEnsureRecognition(); } });
-    document.addEventListener('pointerdown', () => { if (!document.hidden && atlasWakeActive && !atlasRecognitionStarting) atlasEnsureRecognition(); }, {passive:true});
+    document.addEventListener('pointerdown', () => {
+      if (document.hidden || !atlasWakeActive || atlasRecognitionStarting) return;
+      // iOS may require a user gesture after denying/suspending web speech recognition.
+      // Clear the pause only on a real tap, then make one controlled retry.
+      if (atlasRecognitionPermissionBlocked) atlasRecognitionPermissionBlocked = false;
+      atlasEnsureRecognition();
+    }, {passive:true});
     if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged=()=>{ atlasGetVoice(); atlasPopulateVoices(); };
 
     function openJournalModal() {
@@ -1975,10 +2115,17 @@
 
           <!-- ATLAS Voice Commander -->
           <section class="holo-panel rounded-2xl p-4 space-y-3">
-            <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-xl bg-holo/10 border border-holo/40 flex items-center justify-center"><svg viewBox="0 0 64 64" class="w-9 h-9" fill="none"><path d="M32 4 57 52H7L32 4Z" stroke="#00D4FF" stroke-width="3"/><path d="M18 35h28M23 42h18" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="33" r="6" stroke="#FBBF24" stroke-width="2"/></svg></div><div><h2 class="font-display text-sm font-bold text-white tracking-wider">ATLAS · VOICE COMMANDER</h2><p class="text-[10px] text-slate-400">Free · On-device speech output · No API key</p></div></div>
+            <div class="flex items-center gap-3"><div class="w-12 h-12 rounded-xl bg-holo/10 border border-holo/40 flex items-center justify-center"><svg viewBox="0 0 64 64" class="w-9 h-9" fill="none"><path d="M32 4 57 52H7L32 4Z" stroke="#00D4FF" stroke-width="3"/><path d="M18 35h28M23 42h18" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="33" r="6" stroke="#FBBF24" stroke-width="2"/></svg></div><div><h2 class="font-display text-sm font-bold text-white tracking-wider">ATLAS · VOICE COMMANDER</h2><p class="text-[10px] text-slate-400">Free · Local neural speech · No API key</p></div></div>
             <div class="rounded-xl border border-okGreen/30 bg-okGreen/5 px-3 py-2 text-center text-[10px] text-okGreen font-tech tracking-wider">AUTO-LISTENING · ALWAYS ENABLED</div>
             <div class="grid grid-cols-1 gap-2"><button onclick="atlasStopSpeaking()" class="py-3 rounded-xl border border-alertRed/35 bg-alertRed/10 text-red-300 font-tech text-xs font-bold tracking-wider">■ CANCEL / STOP</button></div>
             <label class="block text-[10px] text-slate-400">VOICE PREFERENCE<select id="atlas-voice-select" onchange="atlasSetVoice(this.value)" class="mt-1 w-full rounded-xl bg-void border border-holo/25 px-3 py-2 text-xs text-white"><option value="">Automatic · best available</option></select></label>
+            <div class="rounded-xl border border-holo/25 bg-void/60 p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2"><span class="text-[10px] text-holo font-tech tracking-widest">ATLAS NEURAL VOICE · OFFLINE AFTER SETUP</span><span class="text-[9px] text-rankGold">KOKORO 82M</span></div>
+              <label class="block text-[10px] text-slate-400">NEURAL VOICE PROFILE<select id="atlas-neural-voice-select" onchange="atlasSelectNeuralVoice(this.value)" class="mt-1 w-full rounded-xl bg-void border border-holo/25 px-3 py-2 text-xs text-white"><option value="am_michael" ${atlasNeuralVoice==='am_michael'?'selected':''}>Michael · American male</option><option value="am_adam" ${atlasNeuralVoice==='am_adam'?'selected':''}>Adam · American male</option><option value="am_fenrir" ${atlasNeuralVoice==='am_fenrir'?'selected':''}>Fenrir · American male</option><option value="bm_george" ${atlasNeuralVoice==='bm_george'?'selected':''}>George · British male</option><option value="bm_lewis" ${atlasNeuralVoice==='bm_lewis'?'selected':''}>Lewis · British male</option></select></label>
+              <button onclick="atlasPrepareNeuralVoice()" class="w-full py-3 rounded-xl border border-holo/50 bg-holo/10 text-holo font-tech text-xs font-bold tracking-wider">⬇ DOWNLOAD / PREPARE NEURAL VOICE</button>
+              <div id="atlas-neural-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">Not downloaded yet · first setup needs internet and may take several minutes.</div>
+              <p class="text-[9px] text-slate-500">The model is downloaded from Hugging Face and cached by your browser. It runs on the iPhone using the WASM CPU engine. Keep SYSTEM open during the first download. Storage is managed by iOS and may be cleared by the browser.</p>
+            </div>
             <div id="atlas-mode-indicator" class="text-[10px] text-holo text-center font-tech tracking-widest">WAITING FOR HEY ATLAS</div>
             <div id="atlas-voice-status" class="text-[10px] text-slate-400 text-center" aria-live="polite">Say “Hey Atlas”. ATLAS replies “Hey.” and waits for your mission.</div>
             <div id="atlas-transcript" class="rounded-xl bg-void/70 border border-holo/15 p-3 text-xs text-slate-300 min-h-10">Your recognised words will appear here.</div>
@@ -1993,7 +2140,7 @@
                 <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Challenges</strong><p>“Tell me about the boss.” · “How much health does it have?”</p></div>
                 <div class="rounded-lg bg-void/60 p-2"><strong class="text-ice">Daily review</strong><p>“Review my day.” · “What should I focus on today?” · “What can you do?”</p></div>
               </div>
-              <p class="text-[10px] text-slate-500 mt-2">Say “Hey Atlas”. ATLAS replies “Hey.” and waits for your mission. Say “Cancel” or “Stop” to interrupt. Hands-free listening requires SYSTEM to remain open, active and microphone-enabled; iOS may suspend it in the background or when locked. Browser speech recognition may use an online recognition service. ATLAS is a free local rule-based assistant, not a cloud AI.</p>
+              <p class="text-[10px] text-slate-500 mt-2">Say “Hey Atlas”. ATLAS replies “Hey.” and waits for your mission. Say “Cancel” or “Stop” to interrupt. Hands-free listening requires SYSTEM to remain open, active and microphone-enabled; iOS may suspend it in the background or when locked. If iOS blocks microphone access, SYSTEM pauses automatic retries to avoid repeated permission requests. Allow microphone access for SYSTEM in iPhone Settings, return to the app and tap once to reconnect. Browser speech recognition may use an online recognition service. ATLAS is a free local rule-based assistant, not a cloud AI.</p>
             </div>
           </section>
 
