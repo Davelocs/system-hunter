@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v7.0-B — ATLAS Background Neural Voice</title>
+  <title>SYSTEM v7.1 — FAST ACK · ATLAS Neural Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1329,6 +1329,10 @@
     let atlasNeuralAudio = null;
     let atlasNeuralAudioContext = null;
     let atlasSpeechRunId = 0;
+    // A short neural acknowledgement is generated once and kept in memory.
+    let atlasAckBlob = null;
+    let atlasAckWarmup = null;
+    let atlasUseAckForNextSpeech = false;
     let atlasNeuralVoice = localStorage.getItem('system_atlas_neural_voice') || 'am_michael';
     const ATLAS_KOKORO_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 
@@ -1388,7 +1392,12 @@
           if (atlasTTSWorkerLoading) { atlasTTSWorkerLoading.resolve(true); atlasTTSWorkerLoading = null; }
           const status = document.getElementById('atlas-neural-status');
           if (status) status.textContent = 'READY · MICHAEL VOICE · BACKGROUND ENGINE';
-          atlasStatus('ATLAS neural voice ready.');
+          atlasStatus('ATLAS neural voice ready · warming instant response.');
+          // Warm a tiny phrase once. Later commands can receive an immediate
+          // neural acknowledgement while their full answer is generated.
+          if (!atlasAckWarmup) {
+            atlasAckWarmup = atlasGenerateNeuralBlob('On it.').then(blob => { atlasAckBlob = blob; return blob; }).catch(() => null);
+          }
           return;
         }
         if (data.type === 'loaded') return;
@@ -1456,7 +1465,7 @@
         }, 90000);
       });
     }
-    function atlasSplitSpeech(text, maxChars = 100) {
+    function atlasSplitSpeech(text, maxChars = 55) {
       const words = String(text || '').trim().split(/\s+/).filter(Boolean);
       const chunks = [];
       let current = '';
@@ -1498,6 +1507,8 @@
     }
     async function atlasSpeak(text, onEnd) {
       const runId = ++atlasSpeechRunId;
+      const useInstantAck = atlasUseAckForNextSpeech;
+      atlasUseAckForNextSpeech = false;
       if (atlasNeuralAudio) { try { atlasNeuralAudio.stop(); } catch (_) {} atlasNeuralAudio = null; }
       atlasSpeechQueue = atlasSplitSpeech(String(text || '').replace(/\s+/g, ' ').trim());
       atlasSpeechBusy = true;
@@ -1505,13 +1516,21 @@
       const runPipeline = async () => {
         try {
           if (!atlasTTSWorkerReady) throw new Error('Neural voice is still preparing. Please try again in a moment.');
-          let nextBlobPromise = null;
+          // Start generating the real answer immediately. While Kokoro works,
+          // play the already-cached acknowledgement so the user hears ATLAS
+          // respond without waiting for the full answer synthesis.
+          let firstBlobPromise = atlasSpeechQueue.length ? atlasGenerateNeuralBlob(atlasSpeechQueue[0]) : Promise.resolve(null);
+          if (useInstantAck && atlasAckBlob && runId === atlasSpeechRunId) {
+            atlasTranscript('ATLAS: On it.');
+            await atlasPlayNeuralSentence('On it.', runId, atlasAckBlob);
+          }
+          let nextBlobPromise = firstBlobPromise;
           for (let i = 0; i < atlasSpeechQueue.length; i++) {
             if (runId !== atlasSpeechRunId) return;
             const speech = atlasSpeechQueue[i];
             const blob = await (nextBlobPromise || atlasGenerateNeuralBlob(speech));
             if (runId !== atlasSpeechRunId) return;
-            // Kokoro prepares the next segment while the current segment plays.
+            // Generate the next segment while the current segment plays.
             nextBlobPromise = i + 1 < atlasSpeechQueue.length ? atlasGenerateNeuralBlob(atlasSpeechQueue[i + 1]) : null;
             atlasStatus('ATLAS SPEAKING · BACKGROUND NEURAL VOICE');
             await atlasPlayNeuralSentence(speech, runId, blob);
@@ -1562,7 +1581,8 @@
     function atlasHelpText() { return 'You can ask about your status, rank, level, experience, streak, attributes, weakest area, strongest area, active quests, missed quests, daily missions, boss battle or nightly review. Try: How am I doing? What should I focus on? How many quests are left? Which attribute is weakest? Say cancel or stop to interrupt me.'; }
     function atlasHandleCommand(raw) {
       const command = String(raw || '').toLowerCase().replace(/[’']/g,'').replace(/\s+/g,' ').trim();
-      if (!command) { atlasSpeak('I did not catch that. Please repeat your mission.'); return; }
+      if (!command) { atlasUseAckForNextSpeech = true; atlasSpeak('I did not catch that. Please repeat your mission.'); return; }
+      atlasUseAckForNextSpeech = true;
       const active = state.quests.filter(q=>q.status==='active');
       const missed = state.quests.filter(q=>q.status==='missed'||q.status==='expired');
       const weak=getWeakestAttribute(), strong=getStrongestAttribute(), rank=getRankStatus(), level=getLevelProgress(state.hunter.totalXp);
