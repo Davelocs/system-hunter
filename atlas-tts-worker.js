@@ -1,4 +1,4 @@
-// SYSTEM ATLAS v6.8 — Kokoro runs off the UI thread.
+// SYSTEM ATLAS v7.0-B — Kokoro runs off the UI thread.
 let tts = null;
 let loadingPromise = null;
 let busy = Promise.resolve();
@@ -29,7 +29,9 @@ self.onmessage = (event) => {
   if (data.type === 'speak') {
     busy = busy.then(async () => {
       if (!tts) throw new Error('Neural model is not loaded.');
-      const generated = await tts.generate(String(data.text || ''), {
+      const speechText = String(data.text || '').trim();
+      if (!speechText) return;
+      const generated = await tts.generate(speechText, {
         voice: data.voice || 'am_michael', speed: Number(data.speed) || 1.18
       });
       const blob = generated?.toBlob?.();

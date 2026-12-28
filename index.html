@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v6.8 — ATLAS Background Neural Voice</title>
+  <title>SYSTEM v7.0-B — ATLAS Background Neural Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1456,33 +1456,22 @@
         }, 90000);
       });
     }
-    function atlasSplitSpeech(text, maxChars = 260) {
-      const sentences = String(text || '').match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
+    function atlasSplitSpeech(text, maxChars = 100) {
+      const words = String(text || '').trim().split(/\s+/).filter(Boolean);
       const chunks = [];
       let current = '';
-      for (const raw of sentences) {
-        const sentence = raw.trim();
-        if (!sentence) continue;
-        if (sentence.length > maxChars) {
-          if (current) { chunks.push(current); current = ''; }
-          const words = sentence.split(/\s+/);
-          let part = '';
-          for (const word of words) {
-            if (part && (part + ' ' + word).length > maxChars) { chunks.push(part); part = word; }
-            else part = part ? part + ' ' + word : word;
-          }
-          if (part) chunks.push(part);
-        } else if (current && (current + ' ' + sentence).length > maxChars) {
-          chunks.push(current); current = sentence;
-        } else current = current ? current + ' ' + sentence : sentence;
+      for (const word of words) {
+        if (!current) current = word;
+        else if ((current + ' ' + word).length <= maxChars) current += ' ' + word;
+        else { chunks.push(current); current = word; }
       }
       if (current) chunks.push(current);
       return chunks;
     }
-    async function atlasPlayNeuralSentence(sentence, runId) {
+    async function atlasPlayNeuralSentence(sentence, runId, preparedBlob = null) {
       if (runId !== atlasSpeechRunId) return;
       atlasStatus('GENERATING ATLAS SPEECH IN BACKGROUND…');
-      const blob = await atlasGenerateNeuralBlob(sentence);
+      const blob = preparedBlob || await atlasGenerateNeuralBlob(sentence);
       if (runId !== atlasSpeechRunId) return;
       if (!(blob instanceof Blob) || !blob.size) throw new Error('The voice worker returned empty audio.');
       const url = URL.createObjectURL(blob);
@@ -1513,15 +1502,21 @@
       atlasSpeechQueue = atlasSplitSpeech(String(text || '').replace(/\s+/g, ' ').trim());
       atlasSpeechBusy = true;
       if (atlasWakeActive) atlasSetMode('speaking');
-      const next = async () => {
-        if (runId !== atlasSpeechRunId) return;
-        const speech = atlasSpeechQueue.shift();
-        if (!speech) { atlasSpeechFinished(onEnd, runId); return; }
+      const runPipeline = async () => {
         try {
           if (!atlasTTSWorkerReady) throw new Error('Neural voice is still preparing. Please try again in a moment.');
-          atlasStatus('ATLAS SPEAKING · BACKGROUND NEURAL VOICE');
-          await atlasPlayNeuralSentence(speech, runId);
-          next();
+          let nextBlobPromise = null;
+          for (let i = 0; i < atlasSpeechQueue.length; i++) {
+            if (runId !== atlasSpeechRunId) return;
+            const speech = atlasSpeechQueue[i];
+            const blob = await (nextBlobPromise || atlasGenerateNeuralBlob(speech));
+            if (runId !== atlasSpeechRunId) return;
+            // Kokoro prepares the next segment while the current segment plays.
+            nextBlobPromise = i + 1 < atlasSpeechQueue.length ? atlasGenerateNeuralBlob(atlasSpeechQueue[i + 1]) : null;
+            atlasStatus('ATLAS SPEAKING · BACKGROUND NEURAL VOICE');
+            await atlasPlayNeuralSentence(speech, runId, blob);
+          }
+          atlasSpeechFinished(onEnd, runId);
         } catch (err) {
           if (runId !== atlasSpeechRunId) return;
           atlasSpeechBusy = false;
@@ -1531,15 +1526,15 @@
           if (typeof onEnd === 'function') onEnd();
         }
       };
-      next();
+      runPipeline();
     }
     function atlasSelectNeuralVoice(value) {
       if (!['am_adam','am_michael','am_fenrir','bm_george','bm_lewis'].includes(value)) return;
       atlasNeuralVoice = value;
       localStorage.setItem('system_atlas_neural_voice', value);
       const status = document.getElementById('atlas-neural-status');
-      if (status) status.textContent = (atlasKokoro ? 'NEURAL VOICE READY' : 'Voice selected · prepare model') + ' · ' + value.toUpperCase();
-      if (atlasKokoro) atlasSpeak('Voice profile updated.');
+      if (status) status.textContent = (atlasTTSWorkerReady ? 'NEURAL VOICE READY' : 'Voice selected · prepare model') + ' · ' + value.toUpperCase();
+      if (atlasTTSWorkerReady) atlasSpeak('Voice profile updated.');
     }
     function atlasStopSpeaking() {
       atlasSpeechRunId++;
