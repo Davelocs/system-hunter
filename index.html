@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v6.6 — ATLAS Neural Voice</title>
+  <title>SYSTEM v6.7 — ATLAS Neural Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1438,7 +1438,7 @@
       // Surface a useful error instead of leaving the UI on GENERATING forever.
       const generationTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('Speech generation timed out after 120 seconds. Safari may have stopped the neural engine; close and reopen SYSTEM, then test again.')), 120000));
       const generated = await Promise.race([
-        tts.generate(sentence, { voice: atlasNeuralVoice, speed: 1.0 }),
+        tts.generate(sentence, { voice: atlasNeuralVoice, speed: 1.18 }),
         generationTimeout
       ]);
       if (runId !== atlasSpeechRunId) return;
@@ -1497,19 +1497,21 @@
     async function atlasSpeak(text, onEnd) {
       const runId = ++atlasSpeechRunId;
       if (atlasNeuralAudio) { try { atlasNeuralAudio.stop(); } catch (_) {} atlasNeuralAudio = null; }
-      atlasSpeechQueue = String(text || '').match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [String(text || '')];
-      atlasSpeechQueue = atlasSpeechQueue.map(x => x.trim()).filter(Boolean);
+      // Generate the complete response in one Kokoro pass. The previous version
+      // generated each sentence separately, forcing a fresh model-generation wait
+      // between sentences and creating unnaturally long pauses.
+      const responseText = String(text || '').replace(/\s+/g, ' ').trim();
+      atlasSpeechQueue = responseText ? [responseText] : [];
       atlasSpeechBusy = true;
       if (atlasWakeActive) atlasSetMode('speaking');
       const next = async () => {
         if (runId !== atlasSpeechRunId) return;
-        const sentence = atlasSpeechQueue.shift();
-        if (!sentence) { atlasSpeechFinished(onEnd, runId); return; }
+        const speech = atlasSpeechQueue.shift();
+        if (!speech) { atlasSpeechFinished(onEnd, runId); return; }
         try {
           if (!atlasKokoro) throw new Error('Neural voice has not been prepared yet.');
           atlasStatus('ATLAS SPEAKING · NEURAL VOICE');
-          await atlasPlayNeuralSentence(sentence, runId);
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await atlasPlayNeuralSentence(speech, runId);
           next();
         } catch (err) {
           if (runId !== atlasSpeechRunId) return;
