@@ -1,4 +1,4 @@
-// SYSTEM ATLAS v7.1 — FAST ACK — Kokoro runs off the UI thread.
+// SYSTEM ATLAS v7.3 — SMOOTH REPLY — one complete response per audio render; Kokoro runs off the UI thread.
 let tts = null;
 let loadingPromise = null;
 let busy = Promise.resolve();

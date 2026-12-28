@@ -9,14 +9,19 @@ WHAT CHANGED
 - Gemini API key is stored as a Cloudflare Worker Secret, never in index.html or GitHub.
 
 IMPORTANT
-This package has the user-provided Cloudflare Worker URL prefilled in ATLAS. The Gemini key remains stored only as a Cloudflare Worker secret. Gemini's free tier has model-specific quotas and can change. No billing account is required for free-tier use, but Google may reject requests when quota is exhausted.
+This package is prepared for deployment but is NOT connected until you deploy the included Worker, add the secret, set the allowed app origin, and save the Worker URL in ATLAS. Gemini's free tier has model-specific quotas and can change. No billing account is required for free-tier use, but Google may reject requests when quota is exhausted.
 
 SETUP — NO API KEY SHOULD BE PUT IN THE APP
-1. The Worker URL is prefilled: https://system-atlas.davembugua52.workers.dev
-2. The Gemini API key must remain saved as the GEMINI_API_KEY secret in that Cloudflare Worker.
-3. Deploy these app files to your GitHub Pages repository.
-4. Open SYSTEM → ATLAS Voice Commander → Gemini AI Brain. The Worker URL should already be filled in. Press SAVE GEMINI CONNECTION.
-5. Press TEST AI COMMANDER.
+1. Create a Gemini API key in Google AI Studio: https://aistudio.google.com/app/apikey
+2. Open Cloudflare dashboard: https://dash.cloudflare.com/ and create a Worker named atlas-gemini.
+3. Copy cloudflare-worker/worker.js into the Worker editor and deploy it.
+4. In Worker Settings → Variables and Secrets, add:
+   - Secret: GEMINI_API_KEY = your AI Studio key
+   - Variable: ALLOWED_ORIGIN = the exact origin of your SYSTEM site, e.g. https://YOUR-GITHUB-NAME.github.io
+   - Optional Variable: GEMINI_MODEL = gemini-3.8-flash
+5. Save and redeploy if prompted. Copy the Worker URL (https://atlas-gemini.YOUR-SUBDOMAIN.workers.dev).
+6. Open SYSTEM → ATLAS Voice Commander → Gemini AI Brain. Paste the Worker URL and press SAVE GEMINI CONNECTION.
+7. Press TEST AI COMMANDER.
 
 FREE LIMITS / SECURITY
 - Google Gemini free-tier limits vary by model, account, region and current capacity. Check AI Studio usage/limits; quota exhaustion can cause 429 or temporary availability errors.

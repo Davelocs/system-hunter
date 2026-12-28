@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v7.2 — GEMINI INTELLIGENCE · ATLAS Neural Voice</title>
+  <title>SYSTEM v7.3 — GEMINI INTELLIGENCE · ATLAS Smooth Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1334,7 +1334,7 @@
     let atlasAckWarmup = null;
     let atlasUseAckForNextSpeech = false;
     let atlasNeuralVoice = localStorage.getItem('system_atlas_neural_voice') || 'am_michael';
-    let atlasGeminiEndpoint = localStorage.getItem('system_atlas_gemini_endpoint') || 'https://system-atlas.davembugua52.workers.dev';
+    let atlasGeminiEndpoint = localStorage.getItem('system_atlas_gemini_endpoint') || '';
     let atlasGeminiHistory = [];
     try { atlasGeminiHistory = JSON.parse(localStorage.getItem('system_atlas_gemini_history') || '[]').slice(-8); } catch (_) { atlasGeminiHistory = []; }
     const ATLAS_KOKORO_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
@@ -1460,7 +1460,7 @@
       const worker = atlasGetTTSWorker();
       return new Promise((resolve, reject) => {
         atlasTTSPending.set(requestId, { resolve, reject });
-        try { worker.postMessage({ type: 'speak', requestId, text, voice: atlasNeuralVoice, speed: 1.18 }); }
+        try { worker.postMessage({ type: 'speak', requestId, text, voice: atlasNeuralVoice, speed: 1.22 }); }
         catch (error) { atlasTTSPending.delete(requestId); reject(error); }
         setTimeout(() => {
           const pending = atlasTTSPending.get(requestId);
@@ -1468,17 +1468,13 @@
         }, 90000);
       });
     }
-    function atlasSplitSpeech(text, maxChars = 55) {
-      const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-      const chunks = [];
-      let current = '';
-      for (const word of words) {
-        if (!current) current = word;
-        else if ((current + ' ' + word).length <= maxChars) current += ' ' + word;
-        else { chunks.push(current); current = word; }
-      }
-      if (current) chunks.push(current);
-      return chunks;
+    // v7.3: synthesize each complete reply as ONE audio file.
+    // This removes the 55-character sentence chopping and the gaps between
+    // separately generated audio segments. Keep ATLAS replies concise so the
+    // complete response remains practical to synthesize on an iPhone.
+    function atlasSplitSpeech(text) {
+      const completeReply = String(text || '').replace(/\s+/g, ' ').trim();
+      return completeReply ? [completeReply] : [];
     }
     async function atlasPlayNeuralSentence(sentence, runId, preparedBlob = null) {
       if (runId !== atlasSpeechRunId) return;
@@ -1493,12 +1489,15 @@
       const audioHandle = { stop: () => { player.pause(); player.currentTime = 0; URL.revokeObjectURL(url); } };
       atlasNeuralAudio = audioHandle;
       try {
-        await player.play();
-        await new Promise((resolve, reject) => {
+        // Attach playback listeners BEFORE play() so short clips cannot finish
+        // before the ended handler is installed.
+        const playbackFinished = new Promise((resolve, reject) => {
           player.onended = resolve;
           player.onerror = () => reject(new Error('Audio playback failed.'));
           if (runId !== atlasSpeechRunId) resolve();
         });
+        await player.play();
+        await playbackFinished;
       } catch (error) {
         URL.revokeObjectURL(url);
         if (runId !== atlasSpeechRunId) return;

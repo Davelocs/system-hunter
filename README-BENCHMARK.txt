@@ -1,2 +1,14 @@
-SYSTEM v7.1 FAST ACK
-Built from Sandbox B. Changes: cached neural “On it.” acknowledgement generated once after model load; command responses play that cached acknowledgement while the first answer segment is generated; speech chunks reduced from 100 to 55 characters; service-worker cache isolated as system-atlas-v7-1-fast-ack. Browser/device audio latency still requires a real iPhone test.
+SYSTEM v7.3 SMOOTH VOICE UPGRADE
+Built from the archived SYSTEM v7.2 GEMINI ATLAS PWA.
+
+Changes:
+- Removed the 55-character speech segmentation. Each ATLAS reply is now synthesized as one complete audio file, eliminating handoff gaps between generated chunks.
+- Increased Kokoro playback generation speed from 1.18 to 1.22 for a modestly quicker delivery.
+- Fixed a short-clip playback event race by registering audio completion handlers before starting playback.
+- Updated the service-worker cache name so browsers fetch the new voice files.
+- Gemini connection, API endpoint, stored key setup, wake-word logic, quests, XP, and app data were not intentionally changed.
+
+Important test notes:
+- JavaScript syntax and ZIP integrity are checked during packaging.
+- Actual Kokoro synthesis speed and smoothness must still be tested on the target iPhone; the complete-reply approach trades chunk transitions for waiting until the full reply audio has been generated.
+- The app remains free to run with the existing Gemini free-tier connection, subject to Google's current usage limits.
