@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SYSTEM v7.3 — GEMINI INTELLIGENCE · ATLAS Smooth Voice</title>
+  <title>SYSTEM v7.4 — GEMINI INTELLIGENCE · ATLAS Natural Voice</title>
   <meta name="theme-color" content="#050811" />
   <meta name="description" content="SYSTEM — a personal progression system for quests, attributes, consistency and weekly challenges." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1329,10 +1329,6 @@
     let atlasNeuralAudio = null;
     let atlasNeuralAudioContext = null;
     let atlasSpeechRunId = 0;
-    // A short neural acknowledgement is generated once and kept in memory.
-    let atlasAckBlob = null;
-    let atlasAckWarmup = null;
-    let atlasUseAckForNextSpeech = false;
     let atlasNeuralVoice = localStorage.getItem('system_atlas_neural_voice') || 'am_michael';
     let atlasGeminiEndpoint = localStorage.getItem('system_atlas_gemini_endpoint') || '';
     let atlasGeminiHistory = [];
@@ -1396,11 +1392,6 @@
           const status = document.getElementById('atlas-neural-status');
           if (status) status.textContent = 'READY · MICHAEL VOICE · BACKGROUND ENGINE';
           atlasStatus('ATLAS neural voice ready · warming instant response.');
-          // Warm a tiny phrase once. Later commands can receive an immediate
-          // neural acknowledgement while their full answer is generated.
-          if (!atlasAckWarmup) {
-            atlasAckWarmup = atlasGenerateNeuralBlob('On it.').then(blob => { atlasAckBlob = blob; return blob; }).catch(() => null);
-          }
           return;
         }
         if (data.type === 'loaded') return;
@@ -1460,7 +1451,7 @@
       const worker = atlasGetTTSWorker();
       return new Promise((resolve, reject) => {
         atlasTTSPending.set(requestId, { resolve, reject });
-        try { worker.postMessage({ type: 'speak', requestId, text, voice: atlasNeuralVoice, speed: 1.22 }); }
+        try { worker.postMessage({ type: 'speak', requestId, text, voice: atlasNeuralVoice, speed: 1.18 }); }
         catch (error) { atlasTTSPending.delete(requestId); reject(error); }
         setTimeout(() => {
           const pending = atlasTTSPending.get(requestId);
@@ -1468,13 +1459,45 @@
         }, 90000);
       });
     }
-    // v7.3: synthesize each complete reply as ONE audio file.
-    // This removes the 55-character sentence chopping and the gaps between
-    // separately generated audio segments. Keep ATLAS replies concise so the
-    // complete response remains practical to synthesize on an iPhone.
-    function atlasSplitSpeech(text) {
-      const completeReply = String(text || '').replace(/\s+/g, ' ').trim();
-      return completeReply ? [completeReply] : [];
+    // Natural phrase chunks: preserve sentence boundaries where possible,
+    // with longer fallback chunks for long sentences. This lets the next
+    // segment synthesize while the current one plays, avoiding one huge wait.
+    function atlasSplitSpeech(text, maxChars = 135) {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return [];
+      const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
+      const chunks = [];
+      let current = '';
+      const push = value => { const v = value.trim(); if (v) chunks.push(v); };
+      for (const rawSentence of sentences) {
+        const sentence = rawSentence.trim();
+        if (!sentence) continue;
+        if (sentence.length <= maxChars) {
+          if (current && (current + ' ' + sentence).length <= maxChars) current += ' ' + sentence;
+          else { push(current); current = sentence; }
+          continue;
+        }
+        push(current); current = '';
+        const clauses = sentence.split(/(?<=[,;:])\s+/);
+        for (const clause of clauses) {
+          if (clause.length <= maxChars) {
+            if (current && (current + ' ' + clause).length <= maxChars) current += ' ' + clause;
+            else { push(current); current = clause; }
+            continue;
+          }
+          push(current); current = '';
+          const words = clause.split(/\s+/);
+          for (const word of words) {
+            if (!current) current = word;
+            else if ((current + ' ' + word).length <= maxChars) current += ' ' + word;
+            else { push(current); current = word; }
+          }
+        }
+        // Keep a sentence-ending pause attached to the final clause.
+        if (/[.!?]$/.test(sentence) && current && !/[.!?]$/.test(current)) current += sentence.match(/[.!?]+$/)?.[0] || '';
+      }
+      push(current);
+      return chunks;
     }
     async function atlasPlayNeuralSentence(sentence, runId, preparedBlob = null) {
       if (runId !== atlasSpeechRunId) return;
@@ -1489,8 +1512,6 @@
       const audioHandle = { stop: () => { player.pause(); player.currentTime = 0; URL.revokeObjectURL(url); } };
       atlasNeuralAudio = audioHandle;
       try {
-        // Attach playback listeners BEFORE play() so short clips cannot finish
-        // before the ended handler is installed.
         const playbackFinished = new Promise((resolve, reject) => {
           player.onended = resolve;
           player.onerror = () => reject(new Error('Audio playback failed.'));
@@ -1509,8 +1530,6 @@
     }
     async function atlasSpeak(text, onEnd) {
       const runId = ++atlasSpeechRunId;
-      const useInstantAck = atlasUseAckForNextSpeech;
-      atlasUseAckForNextSpeech = false;
       if (atlasNeuralAudio) { try { atlasNeuralAudio.stop(); } catch (_) {} atlasNeuralAudio = null; }
       atlasSpeechQueue = atlasSplitSpeech(String(text || '').replace(/\s+/g, ' ').trim());
       atlasSpeechBusy = true;
@@ -1518,15 +1537,9 @@
       const runPipeline = async () => {
         try {
           if (!atlasTTSWorkerReady) throw new Error('Neural voice is still preparing. Please try again in a moment.');
-          // Start generating the real answer immediately. While Kokoro works,
-          // play the already-cached acknowledgement so the user hears ATLAS
-          // respond without waiting for the full answer synthesis.
-          let firstBlobPromise = atlasSpeechQueue.length ? atlasGenerateNeuralBlob(atlasSpeechQueue[0]) : Promise.resolve(null);
-          if (useInstantAck && atlasAckBlob && runId === atlasSpeechRunId) {
-            atlasTranscript('ATLAS: On it.');
-            await atlasPlayNeuralSentence('On it.', runId, atlasAckBlob);
-          }
-          let nextBlobPromise = firstBlobPromise;
+          // Start the first natural phrase immediately. Generate the next
+          // phrase while the current one plays to reduce gaps between clips.
+          let nextBlobPromise = atlasSpeechQueue.length ? atlasGenerateNeuralBlob(atlasSpeechQueue[0]) : Promise.resolve(null);
           for (let i = 0; i < atlasSpeechQueue.length; i++) {
             if (runId !== atlasSpeechRunId) return;
             const speech = atlasSpeechQueue[i];
@@ -1583,8 +1596,7 @@
     function atlasHelpText() { return 'You can ask about your status, rank, level, experience, streak, attributes, weakest area, strongest area, active quests, missed quests, daily missions, boss battle or nightly review. Try: How am I doing? What should I focus on? How many quests are left? Which attribute is weakest? Say cancel or stop to interrupt me.'; }
     function atlasHandleCommand(raw) {
       const command = String(raw || '').toLowerCase().replace(/[’']/g,'').replace(/\s+/g,' ').trim();
-      if (!command) { atlasUseAckForNextSpeech = true; atlasSpeak('I did not catch that. Please repeat your mission.'); return; }
-      atlasUseAckForNextSpeech = true;
+      if (!command) { atlasSpeak('I did not catch that. Please repeat your mission.'); return; }
       const active = state.quests.filter(q=>q.status==='active');
       const missed = state.quests.filter(q=>q.status==='missed'||q.status==='expired');
       const weak=getWeakestAttribute(), strong=getStrongestAttribute(), rank=getRankStatus(), level=getLevelProgress(state.hunter.totalXp);
@@ -1650,21 +1662,7 @@
       }
       const runId = ++atlasSpeechRunId;
       atlasSpeechBusy = true;
-      atlasSetMode('speaking', 'ATLAS ACKNOWLEDGED · THINKING…');
-      // Play the cached neural acknowledgement immediately; no cloud request is needed for this phrase.
-      try {
-        if (atlasAckBlob && atlasTTSWorkerReady) await atlasPlayNeuralSentence('On it.', runId, atlasAckBlob);
-        else if ('speechSynthesis' in window) {
-          await new Promise(resolve => {
-            const u = new SpeechSynthesisUtterance('On it.');
-            u.rate = 0.98; u.pitch = 0.94; u.onend = resolve; u.onerror = resolve;
-            window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
-            setTimeout(resolve, 1800);
-          });
-        }
-      } catch (_) {}
-      if (runId !== atlasSpeechRunId) return;
-      atlasStatus('ATLAS THINKING · GEMINI');
+      atlasSetMode('speaking', 'ATLAS THINKING · GEMINI');
       try {
         const response = await fetch(atlasGeminiEndpoint, {
           method:'POST', headers:{'Content-Type':'application/json'},
