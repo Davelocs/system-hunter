@@ -1611,7 +1611,7 @@
       if (/\b(level|next level|level up)\b/.test(command)) { atlasSpeak(`You are level ${level.level}. You have earned ${level.inLevel} of ${level.needed} XP toward level ${level.level+1}. ${level.needed-level.inLevel} more XP to go.`); return; }
       if (/\b(total xp|how much xp|experience points|my xp)\b/.test(command)) { atlasSpeak(`You have ${state.hunter.totalXp} total experience points. You are level ${level.level}, with ${level.inLevel} of ${level.needed} XP toward your next level.`); return; }
       if (/\b(capacity|workload|how much should i do|overloaded)\b/.test(command)) { const cap=String(state.hunter.capacity||'normal'); atlasSpeak(`Your daily capacity is set to ${cap}. ${cap==='low'?'Keep the workload light and focus on the essentials.':cap==='high'?'You have selected a higher workload. Protect recovery and avoid stacking too many demanding tasks.':'Your workload is set to normal. Aim for a balanced, sustainable day.'}`); return; }
-      if (/\b(daily missions|todays missions|today missions|daily quest)\b/.test(command)) { const today=getNairobiDateString(); const daily=state.quests.filter(q=>q.dailyGenerated&&q.deadline===today); const done=daily.filter(q=>q.status==='completed').length; atlasSpeak(daily.length?`You have completed ${done} of ${daily.length} daily missions. ${daily.filter(q=>q.status==='active').map(q=>q.title).slice(0,4).join(', ')||'No daily missions remain active.'}`:'Your daily missions have not been generated yet. Open Quests to generate them.'); return; }
+      if (/\b(daily missions|todays missions|today missions|daily quests?)\b/.test(command)) { const today=getNairobiDateString(); const daily=state.quests.filter(q=>q.dailyGenerated&&q.deadline===today); const done=daily.filter(q=>q.status==='completed').length; atlasSpeak(daily.length?`You have completed ${done} of ${daily.length} daily missions. ${daily.filter(q=>q.status==='active').map(q=>q.title).slice(0,4).join(', ')||'No daily missions remain active.'}`:'Your daily missions have not been generated yet. Open Quests to generate them.'); return; }
       if (/\b(streak|consistency|consecutive days)\b/.test(command)) { atlasSpeak(`Your current consistency streak is ${state.hunter.streak} days. Protect it with a small meaningful action today.`); return; }
       if (/\b(missed|expired|failed|overdue)\b/.test(command)) { atlasSpeak(missed.length ? `You have ${missed.length} missed or expired quests. ${missed.slice(0,4).map(q=>q.title).join(', ')}.` : 'No missed or expired quests are currently recorded.'); return; }
       if (/\b(boss|battle|sunday challenge)\b/.test(command)) { atlasSpeak(`Your current boss is ${state.boss.name}. It has ${state.boss.hp} of ${state.boss.maxHp} health remaining. Your reward is ${state.boss.rewardXp} XP. Open the Boss tab for the battle details.`); return; }
@@ -1662,23 +1662,99 @@
       }
       const runId = ++atlasSpeechRunId;
       atlasSpeechBusy = true;
-      atlasSetMode('speaking', 'ATLAS THINKING · GEMINI');
+      atlasSetMode('speaking', 'ATLAS THINKING · STREAMING RESPONSE');
+      let streamText = '';
+      let speechBuffer = '';
+      const speechQueue = [];
+      let queueWaiter = null;
+      let streamEnded = false;
+      let streamError = null;
+      const wakeQueue = () => { if (queueWaiter) { const wake = queueWaiter; queueWaiter = null; wake(); } };
+      const enqueuePhrase = (phrase) => {
+        const clean = String(phrase || '').replace(/\s+/g, ' ').trim();
+        if (!clean) return;
+        // Start Kokoro as soon as a complete phrase arrives, while Gemini continues.
+        speechQueue.push({ text: clean, audio: atlasGenerateNeuralBlob(clean) });
+        wakeQueue();
+      };
+      const playback = (async () => {
+        try {
+          while (runId === atlasSpeechRunId && (!streamEnded || speechQueue.length)) {
+            if (!speechQueue.length) { await new Promise(resolve => { queueWaiter = resolve; }); continue; }
+            const item = speechQueue.shift();
+            const blob = await item.audio;
+            if (runId !== atlasSpeechRunId) return;
+            atlasStatus('ATLAS SPEAKING · RESPONSE STREAMING');
+            await atlasPlayNeuralSentence(item.text, runId, blob);
+          }
+          if (runId === atlasSpeechRunId && streamError) throw streamError;
+          if (runId === atlasSpeechRunId) atlasSpeechFinished(null, runId);
+        } catch (error) {
+          if (runId !== atlasSpeechRunId) return;
+          atlasSpeechBusy = false;
+          atlasStatus('ATLAS AUDIO ERROR: ' + (error?.message || 'unknown error'));
+        }
+      })();
       try {
         const response = await fetch(atlasGeminiEndpoint, {
           method:'POST', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({message:String(raw || '').slice(0,2000), context:atlasGeminiContext(), history:atlasGeminiHistory.slice(-8)})
         });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || `Gemini connection failed (${response.status}).`);
-        const answer = String(payload.reply || '').trim();
-        if (!answer) throw new Error('Gemini returned an empty response.');
+        if (!response.ok) {
+          const payload = await response.json().catch(() => ({}));
+          throw new Error(payload.error || `Gemini connection failed (${response.status}).`);
+        }
+        if (!response.body) throw new Error('This browser cannot read streaming responses.');
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let pending = '';
+        const processEvent = (eventText) => {
+          const dataText = eventText.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
+          if (!dataText || dataText === '[DONE]') return;
+          let packet;
+          try { packet = JSON.parse(dataText); } catch (_) { return; }
+          const piece = (packet?.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('');
+          if (!piece) return;
+          streamText += piece;
+          speechBuffer += piece;
+          // Flush at sentence boundaries. If a long sentence arrives, use a
+          // comma/semicolon boundary so first audio does not wait too long.
+          let match;
+          const sentencePattern = /^([\s\S]*?[.!?])(?:\s+|$)/;
+          while ((match = speechBuffer.match(sentencePattern))) {
+            enqueuePhrase(match[1]);
+            speechBuffer = speechBuffer.slice(match[0].length);
+          }
+          if (speechBuffer.length > 155) {
+            const cut = Math.max(speechBuffer.lastIndexOf(', ', 150), speechBuffer.lastIndexOf('; ', 150), speechBuffer.lastIndexOf(' ', 150));
+            if (cut > 45) { enqueuePhrase(speechBuffer.slice(0, cut)); speechBuffer = speechBuffer.slice(cut + 1); }
+          }
+        };
+        while (true) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          pending += decoder.decode(value, {stream:true});
+          const events = pending.split(/\r?\n\r?\n/);
+          pending = events.pop() || '';
+          for (const eventText of events) processEvent(eventText);
+        }
+        pending += decoder.decode();
+        if (pending.trim()) processEvent(pending);
+        if (speechBuffer.trim()) enqueuePhrase(speechBuffer);
+        if (!streamText.trim()) throw new Error('Gemini returned an empty response.');
         atlasGeminiHistory.push({role:'user', text:String(raw).slice(0,1200)});
-        atlasGeminiHistory.push({role:'model', text:answer.slice(0,2400)});
+        atlasGeminiHistory.push({role:'model', text:streamText.slice(0,2400)});
         atlasGeminiHistory = atlasGeminiHistory.slice(-8);
         try { localStorage.setItem('system_atlas_gemini_history', JSON.stringify(atlasGeminiHistory)); } catch (_) {}
-        if (runId === atlasSpeechRunId) atlasSpeak(answer);
+        streamEnded = true;
+        wakeQueue();
+        await playback;
       } catch (error) {
-        if (runId === atlasSpeechRunId) atlasSpeak(`Gemini connection error. ${error?.message || 'Please check your connection and endpoint.'}`);
+        streamError = error;
+        streamEnded = true;
+        wakeQueue();
+        await playback;
+        if (runId === atlasSpeechRunId && !streamText) atlasSpeak(`Gemini connection error. ${error?.message || 'Please check your connection and endpoint.'}`);
       }
     }
     function atlasTestGemini() { atlasAskGemini('Introduce yourself briefly and confirm that the SYSTEM connection is working.'); }
@@ -1833,6 +1909,23 @@
       atlasSetMode('wake', 'Listening for “Hey Atlas”.');
       updateAtlasWakeButtons();
       atlasEnsureRecognition();
+      // Siri Shortcuts can open SYSTEM with ?atlasCommand=daily-quests.
+      const params = new URLSearchParams(window.location.search);
+      const shortcutCommand = params.get('atlasCommand');
+      if (shortcutCommand) {
+        const shortcutMap = {
+          'daily-quests':'check my daily quests',
+          'rank':'check my rank',
+          'xp':'check my XP',
+          'streak':'check my streak',
+          'status':'give me my SYSTEM status'
+        };
+        const command = shortcutMap[shortcutCommand];
+        params.delete('atlasCommand');
+        const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+        window.history.replaceState({}, '', cleanUrl);
+        if (command) setTimeout(() => atlasHandleCommand(command), 2200);
+      }
     }
 
     function openCommanderModal(mode) {
@@ -2325,7 +2418,7 @@
             </div>
             <div class="flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-2">
               <span>Timezone: <strong class="text-white">Africa/Nairobi</strong></span>
-              <span>Build 7.2.0 · ATLAS · Gemini Intelligence</span>
+              <span>Build 7.5.0 · ATLAS · Streaming Gemini</span>
             </div>
             <button onclick="showInstallHelp()" class="w-full py-2 rounded-xl border border-rankGold/35 bg-rankGold/10 text-rankGold font-tech text-xs uppercase tracking-wider">Install SYSTEM on this device</button>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
