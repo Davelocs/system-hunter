@@ -1501,30 +1501,42 @@
     }
     async function atlasPlayNeuralSentence(sentence, runId, preparedBlob = null) {
       if (runId !== atlasSpeechRunId) return;
-      atlasStatus('GENERATING ATLAS SPEECH IN BACKGROUND…');
+      atlasStatus('PREPARING ATLAS AUDIO…');
       const blob = preparedBlob || await atlasGenerateNeuralBlob(sentence);
       if (runId !== atlasSpeechRunId) return;
       if (!(blob instanceof Blob) || !blob.size) throw new Error('The voice worker returned empty audio.');
-      const url = URL.createObjectURL(blob);
-      const player = new Audio(url);
-      player.preload = 'auto';
-      player.volume = 1;
-      const audioHandle = { stop: () => { player.pause(); player.currentTime = 0; URL.revokeObjectURL(url); } };
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) throw new Error('This iPhone browser does not support Web Audio.');
+      if (!atlasNeuralAudioContext) atlasNeuralAudioContext = new Ctx();
+      const ctx = atlasNeuralAudioContext;
+      if (ctx.state !== 'running') await ctx.resume();
+      if (ctx.state !== 'running') throw new Error('iPhone audio is locked. Tap TEST ATLAS VOICE again.');
+      const audioData = await blob.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(audioData.slice(0));
+      if (runId !== atlasSpeechRunId) return;
+      const source = ctx.createBufferSource();
+      source.buffer = decoded;
+      source.connect(ctx.destination);
+      let stopped = false;
+      const audioHandle = { stop: () => {
+        stopped = true;
+        try { source.stop(); } catch (_) {}
+        try { source.disconnect(); } catch (_) {}
+      }};
       atlasNeuralAudio = audioHandle;
       try {
-        const playbackFinished = new Promise((resolve, reject) => {
-          player.onended = resolve;
-          player.onerror = () => reject(new Error('Audio playback failed.'));
-          if (runId !== atlasSpeechRunId) resolve();
+        await new Promise((resolve, reject) => {
+          source.onended = resolve;
+          try {
+            if (runId !== atlasSpeechRunId) return resolve();
+            source.start(0);
+          } catch (error) { reject(error); }
         });
-        await player.play();
-        await playbackFinished;
       } catch (error) {
-        URL.revokeObjectURL(url);
-        if (runId !== atlasSpeechRunId) return;
-        throw new Error('Audio playback was blocked. Tap TEST ATLAS VOICE once to enable sound. ' + (error?.message || ''));
+        if (runId !== atlasSpeechRunId || stopped) return;
+        throw new Error('Audio playback failed: ' + (error?.message || 'unknown audio error'));
       } finally {
-        URL.revokeObjectURL(url);
+        try { source.disconnect(); } catch (_) {}
         if (atlasNeuralAudio === audioHandle) atlasNeuralAudio = null;
       }
     }
