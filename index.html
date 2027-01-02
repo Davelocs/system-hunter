@@ -1281,6 +1281,73 @@
       `);
     }
 
+
+    const SYSTEM_VAPID_PUBLIC_KEY = "BGbz6Yo2K6phPAh7a8VzeiNimF_JTZzuoaQuP-f9LnEcp6FiYz7aDLX_CZEtX6uHtihNMUWwZLpEfvZrKnpXEyQ";
+    function systemBase64UrlToBytes(value) {
+      const pad = '='.repeat((4 - value.length % 4) % 4);
+      const base64 = (value + pad).replace(/-/g, '+').replace(/_/g, '/');
+      return Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    }
+    async function postPushSubscription(subscription) {
+      const data = {
+        subscription: subscription.toJSON(),
+        settings: {
+          enabled: !!state.settings.remindersEnabled,
+          morningTime: state.settings.morningReminder || '06:00',
+          eveningTime: state.settings.eveningReminder || '21:00'
+        }
+      };
+      return systemCloudRequest('/api/push/subscribe', { method: 'POST', body: JSON.stringify(data) });
+    }
+    async function enablePushNotifications() {
+      const status = document.getElementById('system-push-status');
+      const setStatus = t => { if (status) status.textContent = t; };
+      try {
+        if (!localStorage.getItem('SYSTEM_API_SECRET')) throw new Error('Connect SYSTEM Cloud first using your existing access key.');
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Push notifications are not supported in this browser. On iPhone, install SYSTEM to the Home Screen and open it there.');
+        if (!('Notification' in window)) throw new Error('This browser does not support notifications.');
+        if (location.protocol !== 'https:') throw new Error('Push requires a secure HTTPS connection.');
+        setStatus('REQUESTING NOTIFICATION PERMISSION…');
+        const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+        if (permission !== 'granted') throw new Error('Notification permission was not granted. Check iPhone Settings.');
+        await registerSystemPWA();
+        const registration = await navigator.serviceWorker.ready;
+        let subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+          subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: systemBase64UrlToBytes(SYSTEM_VAPID_PUBLIC_KEY)
+          });
+        }
+        await postPushSubscription(subscription);
+        setStatus('LOCK-SCREEN PUSH ACTIVE · CLOUD SCHEDULE SAVED');
+        showToast('SYSTEM push notifications are connected.', 'success');
+      } catch (error) {
+        setStatus('PUSH SETUP ERROR · ' + error.message);
+        showToast('Push setup failed: ' + error.message, 'danger');
+      }
+    }
+    async function syncPushSchedule() {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (subscription && localStorage.getItem('SYSTEM_API_SECRET')) await postPushSubscription(subscription);
+      } catch (error) { console.warn('Could not update SYSTEM push schedule:', error.message); }
+    }
+    async function sendPushTest() {
+      const status = document.getElementById('system-push-status');
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (!subscription) throw new Error('Enable Lock-Screen Push first.');
+        await systemCloudRequest('/api/push/test', { method: 'POST', body: JSON.stringify({}) });
+        showToast('Test push sent. Check your iPhone screen.', 'success');
+      } catch (error) {
+        if (status) status.textContent = 'TEST ERROR · ' + error.message;
+        showToast('Test push failed: ' + error.message, 'danger');
+      }
+    }
+
     async function requestBrowserNotif() {
       if (!('Notification' in window)) {
         showToast('This browser does not support notifications.', 'danger');
@@ -1308,14 +1375,14 @@
 
     function toggleReminders() {
       state.settings.remindersEnabled = !state.settings.remindersEnabled;
-      saveState(); render();
+      saveState(); syncPushSchedule(); render();
       showToast(state.settings.remindersEnabled ? 'SYSTEM reminders enabled.' : 'SYSTEM reminders paused.', 'info');
     }
 
     function setReminderTime(key, value) {
       if (!['morningReminder', 'eveningReminder'].includes(key) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return;
       state.settings[key] = value;
-      saveState();
+      saveState(); syncPushSchedule();
       showToast('Reminder time saved.', 'success');
     }
 
@@ -2450,7 +2517,7 @@
             </div>
             <div class="border-t border-white/10 pt-3 space-y-3">
               <div class="flex items-center justify-between gap-3">
-                <div><div class="text-sm text-white font-semibold">Hunter Reminders</div><div class="text-[10px] text-slate-500">Africa/Nairobi · checked while SYSTEM is open</div></div>
+                <div><div class="text-sm text-white font-semibold">Hunter Reminders</div><div class="text-[10px] text-slate-500">Africa/Nairobi · delivered by Cloudflare even when SYSTEM is closed</div></div>
                 <button onclick="toggleReminders()" class="px-3 py-1 rounded-lg font-tech text-xs uppercase font-bold ${state.settings.remindersEnabled ? 'bg-okGreen text-void' : 'bg-slate-700 text-slate-300'}">${state.settings.remindersEnabled ? 'ON' : 'OFF'}</button>
               </div>
               <div class="grid grid-cols-2 gap-3">
@@ -2458,14 +2525,15 @@
                 <label class="text-xs text-slate-400">Nightly review<input aria-label="Evening reminder time" type="time" value="${escapeHtml(state.settings.eveningReminder || '21:00')}" onchange="setReminderTime('eveningReminder', this.value)" class="block mt-1 w-full rounded-lg bg-void border border-holo/30 px-2 py-2 text-white" /></label>
               </div>
               <div class="grid grid-cols-2 gap-2">
-                <button onclick="requestBrowserNotif()" class="py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase">Enable Notifications</button>
-                <button onclick="sendTestNotification()" class="py-2 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase">Test Reminder</button>
+                <button onclick="enablePushNotifications()" class="py-2 rounded-xl border border-holo/40 bg-holo/10 text-holo font-tech text-xs uppercase">Enable Lock-Screen Push</button>
+                <button onclick="sendPushTest()" class="py-2 rounded-xl border border-rankGold/40 bg-rankGold/10 text-rankGold font-tech text-xs uppercase">Test Push</button>
               </div>
-              <p class="text-[10px] leading-relaxed text-slate-500">Browser reminders are delivered while the app is open or active. iPhone does not guarantee locally scheduled web notifications after the app is closed. Reliable background delivery needs a push server.</p>
+              <div id="system-push-status" class="text-[10px] text-center text-slate-500">Push delivery not connected on this device.</div>
+              <p class="text-[10px] leading-relaxed text-slate-500">Install SYSTEM to your iPhone Home Screen, allow notifications, then enable push. Cloudflare checks your Nairobi reminder times every minute, even while the app is closed.</p>
             </div>
             <div class="flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-2">
               <span>Timezone: <strong class="text-white">Africa/Nairobi</strong></span>
-              <span>Build 8.0.0 · Siri Control · Cloud Sync</span>
+              <span>Build 8.1.0 · Push Alerts · Siri Control · Cloud Sync</span>
             </div>
             <button onclick="showInstallHelp()" class="w-full py-2 rounded-xl border border-rankGold/35 bg-rankGold/10 text-rankGold font-tech text-xs uppercase tracking-wider">Install SYSTEM on this device</button>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
@@ -2542,9 +2610,7 @@
       render();
       startClock();
       registerSystemPWA();
-      checkScheduledReminders();
-      setInterval(checkScheduledReminders, 15000);
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkScheduledReminders(); render(); } });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
       if (!state.dailyQuestDate || state.dailyQuestDate !== today) generateDailyQuests();
       saveState();
     });

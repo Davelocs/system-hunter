@@ -1,0 +1,58 @@
+SYSTEM v8.1 PUSH NOTIFICATIONS — DEPLOYMENT GUIDE
+
+WHAT CHANGED
+- Adds real Web Push delivery to the iPhone lock screen while SYSTEM is closed.
+- Uses the existing system-atlas Cloudflare Worker and SYSTEM_DB D1 database.
+- Preserves the existing /api/state and /api/siri routes and the Siri Shortcut contract.
+- Adds a push subscription endpoint, test-push endpoint, and a scheduled Cloudflare handler.
+- The existing morning/evening reminder time fields now drive server-side Nairobi-time delivery.
+- Removes foreground catch-up polling so reminders are not delivered late when the app is reopened.
+
+IMPORTANT
+The iPhone PWA must be installed using Add to Home Screen and opened from its Home Screen icon.
+iOS/iPadOS 16.4 or later is required for Web Push. Notification permission must be granted.
+The app must first be connected to SYSTEM Cloud using the existing access key.
+
+DEPLOY FRONTEND
+1. Replace the repository-root index.html and sw.js with the versions in this package.
+2. Keep manifest.webmanifest and the icons/ folder.
+3. Commit/publish to the existing GitHub Pages repository.
+Do NOT upload the Cloudflare private VAPID key file. It is not part of this package.
+
+UPDATE CLOUDFLARE WORKER
+1. Open the existing system-atlas Worker.
+2. Replace its code with cloudflare-worker/worker.js from this package.
+3. Keep the existing SYSTEM_DB binding and SYSTEM_API_SECRET secret.
+4. Add these Worker secrets/variables:
+   - VAPID_PUBLIC_KEY = BGbz6Yo2K6phPAh7a8VzeiNimF_JTZzuoaQuP-f9LnEcp6FiYz7aDLX_CZEtX6uHtihNMUWwZLpEfvZrKnpXEyQ
+   - VAPID_PRIVATE_KEY = the value in the separate private-key file supplied with this package (add as a Secret, not a plain variable).
+   - VAPID_SUBJECT = mailto:your-email@example.com (replace with an email address you control).
+5. Deploy the Worker.
+
+CREATE THE D1 TABLE
+Run PUSH-D1-MIGRATION.sql once in the existing D1 database named system database.
+This creates push_subscriptions. It does not modify the existing progression table.
+
+SCHEDULE THE WORKER
+In Cloudflare > Workers & Pages > system-atlas > Triggers > Cron Triggers:
+- Add cron expression: * * * * *
+- This runs the scheduled handler every minute. The handler only sends when a saved reminder time matches Africa/Nairobi local time.
+- Cloudflare Cron schedules are evaluated in UTC; the code converts to Africa/Nairobi internally.
+
+ENABLE ON IPHONE
+1. Open SYSTEM from its Home Screen icon (not a normal Safari tab).
+2. Open System & Settings.
+3. Confirm SYSTEM Cloud is connected.
+4. Tap Enable Lock-Screen Push and allow notifications.
+5. Tap Test Push. A SYSTEM test notification should arrive on the lock screen.
+6. Leave Hunter Reminders ON and set the Morning Briefing / Nightly Review times you want.
+The app uploads the schedule whenever you enable push or change reminder settings.
+
+TIMEZONE
+All reminder matching is Africa/Nairobi (UTC+3), including daylight-saving-independent local time.
+
+TROUBLESHOOTING
+- If PushManager is unavailable, make sure the PWA was installed to the Home Screen and opened from that icon.
+- If the subscription endpoint errors, verify SYSTEM_API_SECRET, VAPID keys, D1 table, and Worker deployment.
+- If the test push works but scheduled reminders do not, verify the Cron Trigger exists and is enabled.
+- Do not paste SYSTEM_API_SECRET or VAPID_PRIVATE_KEY into GitHub or public chats.
